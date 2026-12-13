@@ -1,0 +1,15 @@
+bin/
+obj/
+dist/
+publish/
+out/
+.vs/
+*.user
+
+# Biblioteca nativa e chaves do tunel P2P da Intelbras (proprietarias, nao redistribuir).
+# O app roda sem elas; so o tipo "Intelbras P2P" fica indisponivel. Veja native/p2p.key.example.
+src/native/libt2u.dll
+src/native/p2p.key
+
+# Logs de depuracao do VLC (modo --autoteste) podem conter a senha da camera.
+*.vlc.log

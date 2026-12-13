@@ -1,0 +1,62 @@
+# Compila o SecurityWin, gera o instalador MSI e publica a Release.
+# - Push na main: publica a Release v<maior>.<menor>.<execução> (maior.menor vêm do <Version> do csproj).
+# - Tag v* (ex.: v1.2.0): publica a Release com exatamente essa versão.
+# - Pull request: só compila e deixa o MSI como artefato (sem Release).
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Definir versão
+        id: ver
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF -like 'refs/tags/v*') { $v = $env:GITHUB_REF_NAME.TrimStart('v') }
+          else {
+            $csproj = [xml](Get-Content src/SecurityWin.csproj -Raw)
+            $base = [version]($csproj.Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1)
+            $v = "$($base.Major).$($base.Minor).$env:GITHUB_RUN_NUMBER"
+          }
+          "version=$v" >> $env:GITHUB_OUTPUT
+          Write-Host "Versão: $v"
+
+      - name: Compilar app e gerar MSI
+        shell: pwsh
+        run: ./installer/build.ps1 -Version ${{ steps.ver.outputs.version }}
+
+      - name: Guardar MSI
+        uses: actions/upload-artifact@v4
+        with:
+          name: SecurityWin-${{ steps.ver.outputs.version }}-x64
+          path: out/*.msi
+          if-no-files-found: error
+
+      - name: Publicar Release
+        if: github.event_name == 'push'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          $tag = "v$env:VERSION"
+          $msi = (Get-ChildItem out -Filter *.msi | Select-Object -First 1).FullName
+          gh release create $tag $msi --target $env:GITHUB_SHA --title "SecurityWin $tag" --generate-notes --latest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

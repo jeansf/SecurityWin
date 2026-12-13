@@ -1,0 +1,174 @@
+<Window x:Class="SecurityWin.CameraEditWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Câmera — SecurityWin"
+        Width="620" SizeToContent="Height"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        ResizeMode="NoResize" WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        FontFamily="Segoe UI Variable Text, Segoe UI"
+        UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+
+    <Border Margin="14" CornerRadius="16" Background="#FF1A1A1C" BorderBrush="#FF2E2E33" BorderThickness="1">
+        <Border.Effect>
+            <DropShadowEffect BlurRadius="24" ShadowDepth="4" Opacity="0.55" />
+        </Border.Effect>
+        <StackPanel>
+            <!-- cabeçalho (arrastável) -->
+            <Grid Background="Transparent" MouseLeftButtonDown="Header_MouseLeftButtonDown" Margin="24,20,18,4">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Width="38" Height="38" CornerRadius="11" Background="{StaticResource BrandGradient}" Margin="0,0,12,0">
+                        <TextBlock x:Name="HeaderGlyph" Text="&#xE8B8;" FontFamily="{StaticResource IconFont}" FontSize="18" Foreground="White"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,1,0,0" />
+                    </Border>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock x:Name="HeaderTitle" Text="Nova câmera" Foreground="White" FontSize="20" FontWeight="SemiBold" />
+                        <TextBlock Text="A senha fica guardada criptografada neste computador." Foreground="#FF8E8E93" FontSize="12" />
+                    </StackPanel>
+                </StackPanel>
+                <Button Style="{StaticResource CloseBtn}" HorizontalAlignment="Right" VerticalAlignment="Top" Click="Cancel_Click" ToolTip="Fechar" />
+            </Grid>
+
+            <!-- tipo -->
+            <Border Style="{StaticResource SegmentBox}" Margin="24,16,24,0" HorizontalAlignment="Stretch">
+                <UniformGrid x:Name="KindGroup" Columns="3">
+                    <RadioButton Style="{StaticResource Segment}" GroupName="tipo" Tag="tapo" IsChecked="True" Checked="Kind_Checked">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE8B8;" FontFamily="{StaticResource IconFont}" FontSize="13" VerticalAlignment="Center" Margin="0,1,8,0" />
+                            <TextBlock Text="Tapo" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton Style="{StaticResource Segment}" GroupName="tipo" Tag="p2p" Checked="Kind_Checked">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE753;" FontFamily="{StaticResource IconFont}" FontSize="13" VerticalAlignment="Center" Margin="0,1,8,0" />
+                            <TextBlock Text="Intelbras P2P" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton Style="{StaticResource Segment}" GroupName="tipo" Tag="rtsp" Checked="Kind_Checked">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE714;" FontFamily="{StaticResource IconFont}" FontSize="13" VerticalAlignment="Center" Margin="0,1,8,0" />
+                            <TextBlock Text="RTSP" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </RadioButton>
+                    <!-- Intelbras local/DDNS: removido do cadastro (o DVR agora entra por P2P). Fica oculto só para
+                         editar câmeras antigas desse tipo sem corromper o formulário. -->
+                    <RadioButton Style="{StaticResource Segment}" GroupName="tipo" Tag="intelbras" Visibility="Collapsed" Checked="Kind_Checked" />
+                </UniformGrid>
+            </Border>
+
+            <!-- dica do tipo -->
+            <Border Style="{StaticResource Card}" Margin="24,12,24,0" Padding="14,10">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="&#xE946;" FontFamily="{StaticResource IconFont}" FontSize="14" Foreground="#FF4DA3FF" Margin="0,2,10,0" />
+                    <TextBlock x:Name="KindHelp" Grid.Column="1" Style="{StaticResource RowDesc}" Margin="0" Foreground="#FFB0B0B6" />
+                </Grid>
+            </Border>
+
+            <!-- formulário -->
+            <Grid Margin="24,16,24,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="12" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <StackPanel Grid.ColumnSpan="3">
+                    <TextBlock Style="{StaticResource FieldLabel}" Text="Nome" />
+                    <TextBox x:Name="NameBox" Style="{StaticResource Input}" Tag="Ex.: Sala, Garagem, Portaria" />
+                </StackPanel>
+
+                <!-- endereço e porta (Tapo / Intelbras) -->
+                <Grid x:Name="HostRow" Grid.Row="1" Grid.ColumnSpan="3" Margin="0,12,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition x:Name="PortGap" Width="12" />
+                        <ColumnDefinition x:Name="PortCol" Width="110" />
+                        <ColumnDefinition x:Name="ChannelGap" Width="12" />
+                        <ColumnDefinition x:Name="ChannelCol" Width="90" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel>
+                        <TextBlock x:Name="HostLabel" Style="{StaticResource FieldLabel}" Text="Endereço (IP ou DDNS)" />
+                        <TextBox x:Name="HostBox" Style="{StaticResource Input}" Tag="192.168.0.20" />
+                    </StackPanel>
+                    <StackPanel x:Name="PortPanel" Grid.Column="2">
+                        <TextBlock Style="{StaticResource FieldLabel}" Text="Porta RTSP" />
+                        <TextBox x:Name="PortBox" Style="{StaticResource Input}" Tag="554" />
+                    </StackPanel>
+                    <StackPanel x:Name="ChannelPanel" Grid.Column="4">
+                        <TextBlock Style="{StaticResource FieldLabel}" Text="Canal" />
+                        <TextBox x:Name="ChannelBox" Style="{StaticResource Input}" Tag="1 ou 1-8"
+                                 ToolTip="Um canal (3) ou vários de uma vez (1-8, 1,3,5)" />
+                    </StackPanel>
+                </Grid>
+
+                <!-- endereços completos (RTSP genérico) -->
+                <StackPanel x:Name="UrlRow" Grid.Row="2" Grid.ColumnSpan="3" Margin="0,12,0,0" Visibility="Collapsed">
+                    <TextBlock Style="{StaticResource FieldLabel}" Text="Endereço RTSP (qualidade alta)" />
+                    <TextBox x:Name="MainUrlBox" Style="{StaticResource Input}" Tag="rtsp://192.168.0.50:554/stream" />
+                    <TextBlock Style="{StaticResource FieldLabel}" Text="Endereço da qualidade baixa (opcional, deixa o mosaico mais leve)" Margin="2,12,0,6" />
+                    <TextBox x:Name="SubUrlBox" Style="{StaticResource Input}" Tag="rtsp://192.168.0.50:554/substream" />
+                </StackPanel>
+
+                <StackPanel Grid.Row="3" Margin="0,12,0,0">
+                    <TextBlock x:Name="UserLabel" Style="{StaticResource FieldLabel}" Text="Usuário" />
+                    <TextBox x:Name="UserBox" Style="{StaticResource Input}" />
+                </StackPanel>
+                <StackPanel Grid.Row="3" Grid.Column="2" Margin="0,12,0,0">
+                    <TextBlock Style="{StaticResource FieldLabel}" Text="Senha" />
+                    <PasswordBox x:Name="PassBox" Style="{StaticResource PasswordInput}" />
+                </StackPanel>
+            </Grid>
+
+            <!-- teste -->
+            <Grid Margin="24,18,24,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="220" />
+                    <ColumnDefinition Width="16" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Grid Height="124">
+                    <Border CornerRadius="10" Background="#FF0D0D0F" BorderBrush="#FF26262A" BorderThickness="1" />
+                    <Border CornerRadius="9" Margin="1">
+                        <Border.Background>
+                            <ImageBrush ImageSource="{Binding Frame}" Stretch="Uniform" />
+                        </Border.Background>
+                    </Border>
+                    <TextBlock x:Name="PreviewGlyph" Text="&#xE714;" FontFamily="{StaticResource IconFont}" FontSize="26" Foreground="#FF3A3A40"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Grid>
+                <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                    <TextBlock Text="Testar conexão" Style="{StaticResource RowTitle}" />
+                    <TextBlock x:Name="TestText" Style="{StaticResource RowDesc}" Text="Confira se a imagem aparece antes de salvar." />
+                    <Button x:Name="TestBtn" Style="{StaticResource Btn}" HorizontalAlignment="Left" Margin="0,10,0,0" Click="Test_Click">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock x:Name="TestGlyph" Text="&#xE768;" FontFamily="{StaticResource IconFont}" FontSize="12" VerticalAlignment="Center" Margin="0,1,8,0" />
+                            <TextBlock x:Name="TestLabel" Text="Testar" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+            </Grid>
+
+            <!-- erro -->
+            <TextBlock x:Name="ErrorText" Foreground="#FFFF6961" FontSize="12.5" TextWrapping="Wrap" Margin="26,14,24,0" Visibility="Collapsed" />
+
+            <!-- rodapé -->
+            <Border BorderBrush="#FF2A2A2E" BorderThickness="0,1,0,0" Margin="0,18,0,0" Padding="24,12,20,14">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button Style="{StaticResource Btn}" Content="Cancelar" Click="Cancel_Click" Margin="0,0,8,0" />
+                    <Button Style="{StaticResource PrimaryBtn}" Content="Salvar" Click="Save_Click" />
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </Border>
+</Window>

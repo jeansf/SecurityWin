@@ -1,0 +1,65 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <!-- Roda em qualquer .NET Desktop Runtime 8 ou mais novo -->
+    <RollForward>LatestMajor</RollForward>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <AssemblyName>SecurityWin</AssemblyName>
+    <RootNamespace>SecurityWin</RootNamespace>
+    <Product>SecurityWin</Product>
+    <Version>1.0.0</Version>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <!-- cópia rápida dos quadros de vídeo (Buffer.MemoryCopy) -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- O LibVLC só existe em x64 nesta build -->
+    <PlatformTarget>x64</PlatformTarget>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <!-- Arquivo único: a pasta libvlc (DLLs + plugins) vai dentro do exe e é extraída no primeiro uso -->
+    <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+  </PropertyGroup>
+
+  <!-- LibVLC: só x64, sem os módulos que o app não usa (gravar/transmitir, visualizações, lua, descoberta de rede…) -->
+  <PropertyGroup>
+    <VlcWindowsX86Enabled>false</VlcWindowsX86Enabled>
+    <VlcWindowsArm64Enabled>false</VlcWindowsArm64Enabled>
+  </PropertyGroup>
+  <ItemGroup>
+    <VlcWindowsX64ExcludeFiles Include="libvlc.lib;libvlccore.lib;lua\%2A%2A;hrtfs\%2A%2A" />
+    <VlcWindowsX64ExcludeFiles Include="plugins\lua\%2A%2A;plugins\visualization\%2A%2A;plugins\access_output\%2A%2A;plugins\stream_out\%2A%2A" />
+    <VlcWindowsX64ExcludeFiles Include="plugins\mux\%2A%2A;plugins\services_discovery\%2A%2A;plugins\video_splitter\%2A%2A;plugins\meta_engine\%2A%2A" />
+    <VlcWindowsX64ExcludeFiles Include="plugins\stream_extractor\%2A%2A;plugins\gui\%2A%2A" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="LibVLCSharp" Version="3.10.2" />
+    <PackageReference Include="VideoLAN.LibVLC.Windows" Version="3.0.24" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="app.ico" />
+  </ItemGroup>
+
+  <!-- Biblioteca de túnel P2P da Intelbras/Dahua (libt2u) + chaves do túnel (p2p.key),
+       reaproveitadas do SDK do SIM Next. Usadas só para o tipo "Intelbras P2P" (sobe o túnel
+       sem o SIM Next). São proprietárias e NÃO vão para o repositório (veja o .gitignore).
+       Se os arquivos não existirem, o app compila e roda; só o tipo P2P fica indisponível. -->
+  <ItemGroup>
+    <None Include="native\libt2u.dll" Condition="Exists('native\libt2u.dll')">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>libt2u.dll</Link>
+    </None>
+    <None Include="native\p2p.key" Condition="Exists('native\p2p.key')">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>p2p.key</Link>
+    </None>
+  </ItemGroup>
+
+</Project>

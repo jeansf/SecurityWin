@@ -1,0 +1,19 @@
+<Project Sdk="WixToolset.Sdk/5.0.2">
+
+  <!-- Instalador MSI do SecurityWin. Use installer\build.ps1 (publica o app e gera o MSI). -->
+  <PropertyGroup>
+    <Version Condition="'$(Version)' == ''">1.0.0</Version>
+    <!-- pasta com o SecurityWin.exe publicado (self-contained, arquivo único) -->
+    <AppDir Condition="'$(AppDir)' == ''">$(MSBuildThisFileDirectory)..\publish</AppDir>
+    <OutputName>SecurityWin-$(Version)-x64</OutputName>
+    <InstallerPlatform>x64</InstallerPlatform>
+    <DefineConstants>Version=$(Version);AppDir=$(AppDir)</DefineConstants>
+    <!-- ICE91: aviso esperado em instalação só por usuário (pasta do perfil) -->
+    <SuppressIces>ICE91</SuppressIces>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="WixToolset.Util.wixext" Version="5.0.2" />
+  </ItemGroup>
+
+</Project>
