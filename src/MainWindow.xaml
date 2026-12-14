@@ -24,7 +24,8 @@
         </Style>
 
         <DataTemplate x:Key="TileTemplate">
-            <Grid x:Name="TileRoot" Margin="5" Background="Transparent" Cursor="Hand" MouseLeftButtonUp="Tile_Click">
+            <Grid x:Name="TileRoot" Margin="5" Background="Transparent" Cursor="Hand" MouseLeftButtonDown="Tile_MouseDown"
+                  ToolTip="Um clique seleciona · dois cliques abrem em tela grande">
                 <Grid.ContextMenu>
                     <ContextMenu>
                         <MenuItem Header="Abrir em tela grande" Click="MenuFocus_Click">
@@ -104,6 +105,10 @@
                     <Setter TargetName="HoverBar" Property="Opacity" Value="1" />
                     <Setter TargetName="Frame" Property="BorderBrush" Value="#FF3A3A40" />
                 </Trigger>
+                <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                    <Setter TargetName="Frame" Property="BorderBrush" Value="#FF4DA3FF" />
+                    <Setter TargetName="Frame" Property="BorderThickness" Value="2.5" />
+                </DataTrigger>
             </DataTemplate.Triggers>
         </DataTemplate>
     </Window.Resources>

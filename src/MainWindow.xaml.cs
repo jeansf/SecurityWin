@@ -15,7 +15,7 @@ using WinForms = System.Windows.Forms;
 namespace SecurityWin
 {
     /// <summary>Uma câmera na tela: o cadastro e o player dela.</summary>
-    internal sealed class CameraTile
+    internal sealed class CameraTile : INotifyPropertyChanged
     {
         public CameraTile(Camera camera, CameraPlayer player)
         {
@@ -28,6 +28,16 @@ namespace SecurityWin
         public string Name => Camera.Name;
         public string Glyph => CameraSource.Glyph(Camera.Kind);
         public string Detail => CameraSource.Describe(Camera);
+
+        bool _selected;
+        /// <summary>Quadro selecionado no mosaico (um clique). Dois cliques abrem em tela grande.</summary>
+        public bool IsSelected
+        {
+            get => _selected;
+            set { if (_selected != value) { _selected = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsSelected))); } }
+        }
+
+        public event PropertyChangedEventHandler? PropertyChanged;
     }
 
     /// <summary>
@@ -212,9 +222,17 @@ namespace SecurityWin
 
         static CameraTile? TileOf(object sender) => (sender as FrameworkElement)?.DataContext as CameraTile;
 
-        void Tile_Click(object sender, MouseButtonEventArgs e)
+        /// <summary>Um clique só seleciona o quadro; dois cliques abrem em tela grande.</summary>
+        void Tile_MouseDown(object sender, MouseButtonEventArgs e)
         {
-            if (TileOf(sender) is { } t) OpenFocus(t.Camera.Id);
+            if (TileOf(sender) is not { } t) return;
+            if (e.ClickCount >= 2) { OpenFocus(t.Camera.Id); return; }
+            SelectTile(t);
+        }
+
+        void SelectTile(CameraTile? t)
+        {
+            foreach (var x in _tiles) x.IsSelected = x == t;
         }
 
         void TileFocus_Click(object sender, RoutedEventArgs e)
