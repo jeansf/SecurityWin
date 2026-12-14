@@ -38,6 +38,16 @@ jobs:
           "version=$v" >> $env:GITHUB_OUTPUT
           Write-Host "Versão: $v"
 
+      - name: Preparar arquivos do tipo Intelbras P2P (Secrets)
+        shell: pwsh
+        env:
+          P2P_DLL_PASSWORD: ${{ secrets.P2P_DLL_PASSWORD }}
+          P2P_SVRADDR: ${{ secrets.P2P_SVRADDR }}
+          P2P_SVRPORT: ${{ secrets.P2P_SVRPORT }}
+          P2P_SVRKEY: ${{ secrets.P2P_SVRKEY }}
+          P2P_PASSWD: ${{ secrets.P2P_PASSWD }}
+        run: ./installer/native-secrets.ps1
+
       - name: Compilar app e gerar MSI
         shell: pwsh
         run: ./installer/build.ps1 -Version ${{ steps.ver.outputs.version }}

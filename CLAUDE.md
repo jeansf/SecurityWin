@@ -30,6 +30,7 @@ Start-Process ".\dist\SecurityWin.exe"
 - `installer/`: WiX Toolset 5 (`SecurityWin.Installer.wixproj` + `Package.wxs`), mesmo molde do AudioWin. MSI **por usuário** em `%LocalAppData%\Programs\SecurityWin`, atalho no menu Iniciar, `util:CloseApplication`, abre o app no fim. Diferente dos irmãos, **não** grava o `Run` (iniciar com o Windows é opção da bandeja). **Nunca mude o `UpgradeCode`**; não reutilize GUIDs fixos.
 - `installer/build.ps1 -Version X.Y.Z`: publica self-contained em `publish/` e gera `out/SecurityWin-X.Y.Z-x64.msi`. Mesmo script do CI.
 - `.github/workflows/build.yml`: push na `main` publica Release `v<maior>.<menor>.<run>`; tag `vX.Y.Z` publica essa versão; PR só compila.
+- **Tipo P2P no CI**: o passo "Preparar arquivos do tipo Intelbras P2P" roda `installer/native-secrets.ps1`, que gera o `p2p.key` dos Secrets (`P2P_SVRADDR/SVRPORT/SVRKEY/PASSWD`) e decifra `src/native/libt2u.dll.enc` com `P2P_DLL_PASSWORD`. Sem os Secrets, não faz nada (build sem o tipo P2P). O `.enc` (AES-256-CBC, PBKDF2) é versionado; a `libt2u.dll` em claro **não**. Para regerar o `.enc`: `installer/encrypt-native.ps1 -Password <senha>` (a mesma senha vai no Secret `P2P_DLL_PASSWORD`).
 - O WiX falha com `WIX0216 ... 0x57` se a pasta do projeto tiver caminho muito longo: gere o MSI de uma pasta com caminho curto.
 
 ## Vídeo (o que é diferente dos irmãos)
