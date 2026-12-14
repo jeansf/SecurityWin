@@ -47,15 +47,11 @@
     <Resource Include="app.ico" />
   </ItemGroup>
 
-  <!-- Biblioteca de túnel P2P da Intelbras/Dahua (libt2u) + chaves do túnel (p2p.key),
-       reaproveitadas do SDK do SIM Next. Usadas só para o tipo "Intelbras P2P" (sobe o túnel
-       sem o SIM Next). São proprietárias e NÃO vão para o repositório (veja o .gitignore).
-       Se os arquivos não existirem, o app compila e roda; só o tipo P2P fica indisponível. -->
+  <!-- Servidor e chaves do cliente Intelbras para o túnel P2P (p2p.key). O protocolo é
+       implementado no próprio app (pasta P2p/), mas esses valores são do fabricante e NÃO vão
+       para o repositório (veja o .gitignore). Sem o arquivo, o app compila e roda; só o tipo
+       "Intelbras P2P" fica indisponível. -->
   <ItemGroup>
-    <None Include="native\libt2u.dll" Condition="Exists('native\libt2u.dll')">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-      <Link>libt2u.dll</Link>
-    </None>
     <None Include="native\p2p.key" Condition="Exists('native\p2p.key')">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>p2p.key</Link>

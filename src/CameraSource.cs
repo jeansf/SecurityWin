@@ -37,8 +37,8 @@ namespace SecurityWin
                 case "p2p":
                 {
                     // Gravador Intelbras alcançado pela nuvem (P2P), sem o SIM Next: o SecurityWin sobe o
-                    // túnel sozinho (libt2u) e mapeia o RTSP do DVR numa porta local. O aparelho é achado
-                    // pelo ID da nuvem (serial), guardado em Host.
+                    // túnel sozinho (implementação própria em P2p/) e mapeia o RTSP do DVR numa porta local.
+                    // O aparelho é achado pelo ID da nuvem (serial), guardado em Host.
                     string serial = (c.Host ?? "").Trim();
                     int port = P2pTunnel.EnsurePort(serial, 554);
                     string path = $"/cam/realmonitor?channel={c.Channel}&subtype={(high ? 0 : 1)}";
@@ -46,7 +46,7 @@ namespace SecurityWin
                     {
                         string why = P2pTunnel.Available
                             ? "Conectando ao gravador pela nuvem (P2P)…"
-                            : "Recurso P2P indisponível (biblioteca libt2u ausente).";
+                            : "Recurso P2P indisponível (arquivo p2p.key ausente).";
                         return new StreamAddress("", user, pass, "Intelbras P2P · canal " + c.Channel, "127.0.0.1", Unavailable: why);
                     }
                     return Build("127.0.0.1", port, path, user, pass);

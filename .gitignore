@@ -6,10 +6,11 @@ out/
 .vs/
 *.user
 
-# Biblioteca nativa e chaves do tunel P2P da Intelbras (proprietarias, nao redistribuir).
-# O app roda sem elas; so o tipo "Intelbras P2P" fica indisponivel. Veja native/p2p.key.example.
-src/native/libt2u.dll
+# Chaves do tunel P2P da Intelbras (do fabricante, nao redistribuir). O app roda sem elas;
+# so o tipo "Intelbras P2P" fica indisponivel. Veja native/p2p.key.example.
 src/native/p2p.key
+# A antiga biblioteca do SDK (libt2u.dll) nao e mais usada; se ainda existir uma copia local, nunca comitar.
+src/native/libt2u.dll
 
 # Logs de depuracao do VLC (modo --autoteste) podem conter a senha da camera.
 *.vlc.log

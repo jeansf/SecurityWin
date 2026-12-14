@@ -38,10 +38,9 @@ jobs:
           "version=$v" >> $env:GITHUB_OUTPUT
           Write-Host "Versão: $v"
 
-      - name: Preparar arquivos do tipo Intelbras P2P (Secrets)
+      - name: Preparar o p2p.key do tipo Intelbras P2P (Secrets)
         shell: pwsh
         env:
-          P2P_DLL_PASSWORD: ${{ secrets.P2P_DLL_PASSWORD }}
           P2P_SVRADDR: ${{ secrets.P2P_SVRADDR }}
           P2P_SVRPORT: ${{ secrets.P2P_SVRPORT }}
           P2P_SVRKEY: ${{ secrets.P2P_SVRKEY }}

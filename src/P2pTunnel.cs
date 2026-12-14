@@ -1,62 +1,48 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Runtime.InteropServices;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
+using SecurityWin.P2p;
 
 namespace SecurityWin
 {
     /// <summary>
-    /// Sobe o túnel P2P da Intelbras (nuvem "Intelbras Cloud") sem o SIM Next, reutilizando a
-    /// biblioteca nativa <c>libt2u.dll</c> do SDK. Mapeia uma porta remota do gravador (RTSP 554)
-    /// numa porta local (127.0.0.1), encontrando o aparelho pelo ID da nuvem (serial) e furando o NAT.
+    /// Sobe o túnel P2P da Intelbras (nuvem "Intelbras Cloud") sem o SIM Next e sem biblioteca do
+    /// fabricante: implementação própria do protocolo (pasta <c>P2p/</c>). Mapeia uma porta remota do
+    /// gravador (RTSP 554) numa porta local (127.0.0.1), achando o aparelho pelo ID da nuvem (serial).
     ///
-    /// O <c>libt2u.dll</c> e o servidor/chaves do cliente Intelbras NÃO ficam no código: são
-    /// proprietários do fabricante. A libt2u fica ao lado do exe e os parâmetros do túnel são lidos
-    /// de <c>p2p.key</c> ao lado do exe (ver csproj e <c>native/p2p.key.example</c>). Sem esse
-    /// arquivo — ou sem a libt2u — o tipo Intelbras P2P fica indisponível. Essas chaves são fixas do
-    /// fabricante, não são credenciais do usuário: a senha do DVR continua indo pela URL RTSP.
-    /// Nunca registre a chave/senha no log.
+    /// Dois caminhos, nesta ordem:
+    /// <list type="number">
+    /// <item>Porta UPnP: o servidor informa se o gravador abriu uma porta TCP no roteador. Basta
+    ///   conectar nela e mandar <c>CONNECT 127.0.0.1:554</c>; dali em diante é TCP puro.</item>
+    /// <item>Túnel UDP: fura o NAT com a ajuda do servidor (<see cref="P2pLink"/>) e leva o TCP
+    ///   por cima de um transporte confiável (<see cref="VdtStream"/>).</item>
+    /// </list>
+    ///
+    /// O endereço do servidor e as chaves do cliente Intelbras NÃO ficam no código: são lidos de
+    /// <c>p2p.key</c> ao lado do exe (ver csproj e <c>native/p2p.key.example</c>). Sem esse arquivo o
+    /// tipo Intelbras P2P fica indisponível. Essas chaves são fixas do fabricante, não são
+    /// credenciais do usuário: a senha do DVR continua indo pela URL RTSP. Nunca registre a
+    /// chave/senha no log.
     /// </summary>
     internal static class P2pTunnel
     {
-        const string RemoteIp = "127.0.0.1"; // o aparelho é achado pelo serial; este arg é só um marcador
-        const string KeyFile = "p2p.key";    // servidor e chaves do cliente Intelbras (fora do repositório)
-        const string Lib = "libt2u.dll";
+        const string KeyFile = "p2p.key"; // servidor e chaves do cliente Intelbras (fora do repositório)
 
         // Carregados de p2p.key em tempo de execução (ver LoadKeys).
         static string _svrAddr = "", _svrKey = "", _channelPasswd = "";
         static ushort _svrPort;
 
-        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
-        static extern void t2u_init(string svraddr, ushort svrport, string svrkey);
-        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
-        static extern void t2u_set_callback(IntPtr callback);
-        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
-        static extern int t2u_add_port_v3(string uuid, string passwd, string remote_ip, ushort remote_port, ushort local_port);
-        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
-        static extern int t2u_port_status(ushort port, ref T2uNetStat st);
-        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
-        static extern void t2u_del_port(ushort port);
-
-        [StructLayout(LayoutKind.Sequential)]
-        struct T2uNetStat
-        {
-            public IntPtr ip; public int port; public int proxy; public float lost_rate;
-            public int bandwidth; public int remote_nattype; public int local_nattype;
-            public IntPtr ip6; public int remote_version;
-        }
-        delegate void ConnCallback(ushort port, int usetime);
-
-        [StructLayout(LayoutKind.Sequential)]
-        struct T2uCallback { public IntPtr OnConnect; public IntPtr OnDisconnect; }
-
         static readonly object Gate = new object();
         static bool _initTried, _initOk;
-        static ConnCallback? _onConnect, _onDisconnect; // mantidos vivos enquanto o app roda
-        static readonly Dictionary<string, ushort> _ports = new Dictionary<string, ushort>(); // "serial:porta" -> porta local
+        static P2pCloud? _cloud;
+        static readonly Dictionary<string, PortMap> _ports = new Dictionary<string, PortMap>(); // "serial:porta"
 
-        /// <summary>true se a libt2u existe e o init foi feito. Sem ela, o tipo P2P não funciona.</summary>
+        /// <summary>true se o <c>p2p.key</c> existe e está completo. Sem ele, o tipo P2P não funciona.</summary>
         public static bool Available
         {
             get { lock (Gate) return EnsureInit(); }
@@ -66,49 +52,9 @@ namespace SecurityWin
         {
             if (_initTried) return _initOk;
             _initTried = true;
-            try
-            {
-                NativeLibrary.SetDllImportResolver(typeof(P2pTunnel).Assembly, (name, asm, path) =>
-                {
-                    if (string.Equals(name, Lib, StringComparison.OrdinalIgnoreCase))
-                    {
-                        string p = Path.Combine(AppContext.BaseDirectory, Lib);
-                        if (File.Exists(p) && NativeLibrary.TryLoad(p, out var h)) return h;
-                    }
-                    return IntPtr.Zero;
-                });
-
-                if (!LoadKeys())
-                {
-                    _initOk = false;
-                    Log.Info("P2pTunnel: " + KeyFile + " ausente/incompleto; tipo Intelbras P2P indisponível.");
-                    return false;
-                }
-
-                t2u_init(_svrAddr, _svrPort, _svrKey);
-                _onConnect = (p, u) => { };
-                _onDisconnect = (p, u) => { };
-                var cb = new T2uCallback
-                {
-                    OnConnect = Marshal.GetFunctionPointerForDelegate(_onConnect),
-                    OnDisconnect = Marshal.GetFunctionPointerForDelegate(_onDisconnect),
-                };
-                IntPtr pcb = Marshal.AllocHGlobal(Marshal.SizeOf(cb));
-                Marshal.StructureToPtr(cb, pcb, false);
-                t2u_set_callback(pcb);
-                _initOk = true;
-                Log.Info("P2pTunnel: libt2u iniciado (" + _svrAddr + ")");
-            }
-            catch (DllNotFoundException)
-            {
-                _initOk = false;
-                Log.Info("P2pTunnel: libt2u.dll não encontrada; tipo Intelbras P2P indisponível.");
-            }
-            catch (Exception ex)
-            {
-                _initOk = false;
-                Log.Error(ex);
-            }
+            _initOk = LoadKeys();
+            if (_initOk) _cloud = new P2pCloud(_svrAddr, _svrPort, _svrKey);
+            else Log.Info("P2pTunnel: " + KeyFile + " ausente/incompleto; tipo Intelbras P2P indisponível.");
             return _initOk;
         }
 
@@ -145,9 +91,10 @@ namespace SecurityWin
         }
 
         /// <summary>
-        /// Garante um túnel para (serial, portaRemota) e devolve a porta local conectada, ou 0 se
-        /// não conseguiu (libt2u ausente, aparelho offline, NAT impossível). Reaproveita o túnel
-        /// se já estiver de pé; refaz se tiver caído.
+        /// Garante um túnel para (serial, portaRemota) e devolve a porta local, ou 0 se não
+        /// conseguiu (sem p2p.key, aparelho offline, NAT impossível). Reaproveita o túnel se ainda
+        /// estiver de pé; refaz se tiver caído. Pode levar alguns segundos: não chame na thread da
+        /// interface.
         /// </summary>
         public static int EnsurePort(string serial, ushort remotePort)
         {
@@ -155,35 +102,22 @@ namespace SecurityWin
             if (serial.Length == 0) return 0;
             lock (Gate)
             {
-                if (!EnsureInit()) return 0;
-                string key = serial + ":" + remotePort;
-                var stat = new T2uNetStat();
-                if (_ports.TryGetValue(key, out ushort existing))
+                if (!EnsureInit() || _cloud == null) return 0;
+                string key = serial.ToUpperInvariant() + ":" + remotePort;
+                if (_ports.TryGetValue(key, out var existing))
                 {
-                    if (existing != 0 && t2u_port_status(existing, ref stat) == 1) return existing; // ainda conectado
-                    try { if (existing != 0) t2u_del_port(existing); } catch { /* ignore */ }
+                    if (existing.Healthy) return existing.LocalPort;
+                    existing.Dispose();
                     _ports.Remove(key);
                 }
-
-                int port;
-                try { port = t2u_add_port_v3(serial, _channelPasswd, RemoteIp, remotePort, 0); }
+                try
+                {
+                    var map = PortMap.Create(_cloud, serial, remotePort, _channelPasswd);
+                    if (map == null) return 0;
+                    _ports[key] = map;
+                    return map.LocalPort;
+                }
                 catch (Exception ex) { Log.Error(ex); return 0; }
-                if (port <= 0) return 0;
-
-                int status = 0;
-                for (int i = 0; i < 80; i++) // ~8 s
-                {
-                    status = t2u_port_status((ushort)port, ref stat);
-                    if (status == 1 || status < 0) break;
-                    Thread.Sleep(100);
-                }
-                if (status != 1)
-                {
-                    try { t2u_del_port((ushort)port); } catch { /* ignore */ }
-                    return 0;
-                }
-                _ports[key] = (ushort)port;
-                return port;
             }
         }
 
@@ -194,9 +128,143 @@ namespace SecurityWin
             {
                 foreach (var p in _ports.Values)
                 {
-                    try { if (p != 0) t2u_del_port(p); } catch { /* fechando */ }
+                    try { p.Dispose(); } catch { /* fechando */ }
                 }
                 _ports.Clear();
+            }
+        }
+
+        /// <summary>
+        /// Uma porta local (127.0.0.1) que leva cada conexão aceita até a porta remota do aparelho,
+        /// pela porta UPnP ou pelo túnel UDP.
+        /// </summary>
+        sealed class PortMap : IDisposable
+        {
+            readonly TcpListener _listener;
+            readonly ushort _remotePort;
+            readonly IPEndPoint? _upnp;
+            readonly P2pLink? _link;
+            volatile bool _failed, _closed;
+
+            public int LocalPort { get; }
+            public bool Healthy => !_closed && !_failed && (_link == null || _link.Alive);
+
+            PortMap(ushort remotePort, IPEndPoint? upnp, P2pLink? link)
+            {
+                _remotePort = remotePort;
+                _upnp = upnp;
+                _link = link;
+                _listener = new TcpListener(IPAddress.Loopback, 0);
+                _listener.Start();
+                LocalPort = ((IPEndPoint)_listener.LocalEndpoint).Port;
+                var t = new Thread(AcceptLoop) { IsBackground = true, Name = "P2P porta " + LocalPort };
+                t.Start();
+            }
+
+            public static PortMap? Create(P2pCloud cloud, string serial, ushort remotePort, string passwd)
+            {
+                if (!cloud.EnsureReady()) return null;
+
+                // 1) Porta UPnP do gravador: testa uma conexão antes de usar.
+                var upnp = cloud.QueryUpnp(serial);
+                if (upnp != null)
+                {
+                    var test = ConnectUpnp(upnp, remotePort);
+                    if (test != null)
+                    {
+                        test.Close();
+                        Log.Info("P2P: usando a porta UPnP do gravador");
+                        return new PortMap(remotePort, upnp, null);
+                    }
+                    Log.Info("P2P: porta UPnP não respondeu; tentando o túnel UDP");
+                }
+
+                // 2) Túnel UDP (NAT furado)
+                var link = P2pLink.Open(cloud, serial, passwd);
+                return link == null ? null : new PortMap(remotePort, null, link);
+            }
+
+            /// <summary>Conecta na porta UPnP e pede o encaminhamento (CONNECT); null se falhar.</summary>
+            static Socket? ConnectUpnp(IPEndPoint ep, ushort remotePort)
+            {
+                var s = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+                try
+                {
+                    s.NoDelay = true;
+                    var ar = s.BeginConnect(ep, null, null);
+                    if (!ar.AsyncWaitHandle.WaitOne(5000)) throw new TimeoutException();
+                    s.EndConnect(ar);
+                    string req = "CONNECT 127.0.0.1:" + remotePort + " HTTP/1.1\r\nHost: 127.0.0.1:" + remotePort
+                               + "\r\nT2uClient: " + Wire.Version + "\r\nContent-Length: 0\r\n\r\n";
+                    s.Send(Encoding.ASCII.GetBytes(req));
+
+                    // Lê a resposta byte a byte até a linha em branco, para não engolir dados do RTSP.
+                    s.ReceiveTimeout = 5000;
+                    var sb = new StringBuilder();
+                    var one = new byte[1];
+                    while (sb.Length < 1024 && !sb.ToString().EndsWith("\r\n\r\n", StringComparison.Ordinal))
+                    {
+                        if (s.Receive(one) <= 0) throw new IOException("fechada");
+                        sb.Append((char)one[0]);
+                    }
+                    string status = sb.ToString();
+                    int sp = status.IndexOf(' ');
+                    if (sp < 0 || !status.Substring(sp + 1).StartsWith("200", StringComparison.Ordinal)) throw new IOException("recusado");
+                    s.ReceiveTimeout = 0;
+                    return s;
+                }
+                catch (Exception)
+                {
+                    try { s.Close(); } catch { }
+                    return null;
+                }
+            }
+
+            void AcceptLoop()
+            {
+                while (!_closed)
+                {
+                    Socket client;
+                    try { client = _listener.AcceptSocket(); }
+                    catch (Exception) { return; }
+                    if (_link != null)
+                    {
+                        _link.OpenChannel(client, _remotePort);
+                        continue;
+                    }
+                    Task.Run(() =>
+                    {
+                        var remote = ConnectUpnp(_upnp!, _remotePort);
+                        if (remote == null)
+                        {
+                            _failed = true; // o próximo EnsurePort refaz (porta UPnP mudou, gravador reiniciou…)
+                            try { client.Close(); } catch { }
+                            return;
+                        }
+                        client.NoDelay = true;
+                        Bridge(client, remote);
+                    });
+                }
+            }
+
+            /// <summary>Copia nos dois sentidos até um lado fechar.</summary>
+            static void Bridge(Socket a, Socket b)
+            {
+                var sa = new NetworkStream(a, true);
+                var sb = new NetworkStream(b, true);
+                Task t1 = sa.CopyToAsync(sb), t2 = sb.CopyToAsync(sa);
+                Task.WhenAny(t1, t2).ContinueWith(_ =>
+                {
+                    try { sa.Dispose(); } catch { }
+                    try { sb.Dispose(); } catch { }
+                });
+            }
+
+            public void Dispose()
+            {
+                _closed = true;
+                try { _listener.Stop(); } catch { }
+                _link?.Dispose();
             }
         }
     }

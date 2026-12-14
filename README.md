@@ -84,13 +84,9 @@ O vídeo usa o [LibVLC](https://www.videolan.org/vlc/libvlc.html) (via LibVLCSha
 
 ### Tipo "Intelbras P2P" ao compilar do código-fonte
 
-O tipo **Intelbras P2P** depende de uma biblioteca nativa (`libt2u.dll`) e de chaves do cliente Intelbras que são **proprietárias** e **não estão no repositório**. Sem elas o app compila e roda normalmente — só esse tipo de câmera fica indisponível (os demais funcionam).
+O túnel do tipo **Intelbras P2P** é implementado no próprio app (`src/P2p`), sem biblioteca do fabricante. Ele só precisa do endereço do servidor e das chaves do cliente Intelbras, que são do fabricante e **não estão no repositório**. Sem elas o app compila e roda normalmente — só esse tipo de câmera fica indisponível (os demais funcionam).
 
-Para habilitá-lo numa compilação própria, coloque em `src/native/`:
-- `libt2u.dll` (a biblioteca de túnel do SDK da Intelbras, x64);
-- `p2p.key` — copie de `src/native/p2p.key.example` e preencha com o servidor e as chaves do túnel.
-
-O `COMPILAR.bat` copia os dois para a saída automaticamente se existirem.
+Para habilitá-lo numa compilação própria, copie `src/native/p2p.key.example` para `src/native/p2p.key` e preencha com o servidor e as chaves do túnel. O `COMPILAR.bat` copia o arquivo para a saída automaticamente se ele existir.
 
 ## Arquivos
 
