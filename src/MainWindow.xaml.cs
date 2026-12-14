@@ -565,6 +565,10 @@ namespace SecurityWin
             ApplyLayout();
         }
 
+        /// <summary>Players do mosaico (diagnóstico --mosaico-teste).</summary>
+        internal System.Collections.Generic.List<(Camera camera, CameraPlayer player)> DebugPlayers()
+            => _tiles.Select(t => (t.Camera, t.Player)).ToList();
+
         internal void SaveImage(string file)
         {
             UpdateLayout();

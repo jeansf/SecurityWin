@@ -66,6 +66,14 @@ namespace SecurityWin
                 DemoCapture.SelfTestCamera(this, cam, e.Args[pt + 3]);
                 return;
             }
+            // --mosaico-teste <saida.txt>: toca todas as câmeras do mosaico juntas e grava a fluidez de cada uma.
+            int mt = Array.FindIndex(e.Args, a => a.Equals("--mosaico-teste", StringComparison.OrdinalIgnoreCase));
+            if (mt >= 0 && mt + 1 < e.Args.Length)
+            {
+                Settings = Settings.Load(out _);
+                DemoCapture.SelfTestMosaic(this, e.Args[mt + 1]);
+                return;
+            }
             // --exportar <arquivo.json>: salva as câmeras num arquivo portável (backup), sem janela.
             int ex = Array.FindIndex(e.Args, a => a.Equals("--exportar", StringComparison.OrdinalIgnoreCase));
             if (ex >= 0 && ex + 1 < e.Args.Length)

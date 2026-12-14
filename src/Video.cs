@@ -45,9 +45,16 @@ namespace SecurityWin
                     if (File.Exists(Path.Combine(dir, "libvlc.dll"))) Core.Initialize(dir);
                     else Core.Initialize();
 
-                    _vlc = new LibVLC(enableDebugLogs: DebugLogFile != null,
+                    var args = new System.Collections.Generic.List<string>
+                    {
                         "--no-osd", "--no-video-title-show", "--no-snapshot-preview", "--no-stats",
-                        "--no-sub-autodetect-file", "--no-lua", "--no-metadata-network-access");
+                        "--no-sub-autodetect-file", "--no-lua", "--no-metadata-network-access",
+                        // Não descartar quadro "atrasado": câmeras com carimbos de tempo irregulares (testado num
+                        // canal de 30 qps do iMHDX) perdiam ~1 em 8 quadros. Quem dá o ritmo na tela é a fila de
+                        // exibição do FrameSink, que absorve a irregularidade.
+                        "--no-drop-late-frames", "--no-skip-frames"
+                    };
+                    _vlc = new LibVLC(enableDebugLogs: DebugLogFile != null, args.ToArray());
                     _vlc.SetDialogHandlers(
                         (title, text) => { DialogRaised?.Invoke(false, (title ?? "") + " " + (text ?? "")); return Task.CompletedTask; },
                         (dialog, title, text, defaultUser, askStore, token) =>
@@ -173,6 +180,10 @@ namespace SecurityWin
         public int BufferMs => _bufferMs;
         /// <summary>Quantas vezes o buffer subiu por engasgo desde o Start (diagnóstico).</summary>
         public int BufferRaises { get; private set; }
+        /// <summary>Quadros que o VLC entregou na conexão atual (diagnóstico: comparar com FramesShown).</summary>
+        public int FramesDelivered => _sink?.Delivered ?? 0;
+        /// <summary>Pulos curtos (quadro faltando) na conexão atual (diagnóstico).</summary>
+        public int FrameJumps => _sink?.Jumps ?? 0;
 
         // ----- buffer automático
         // Começa em StartBufferMs (ou no que a câmera aprendeu). Se a imagem engasgar (quadro que demora bem
@@ -220,8 +231,7 @@ namespace SecurityWin
             _failures = 0;
             BufferRaises = 0;
             int initial = Math.Max(StartBufferMs, App.Settings.BufferMs);
-            lock (Learned) if (BufferKey != null && Learned.TryGetValue(BufferKey, out int learned)) initial = learned;
-            _bufferMs = Math.Clamp(initial, MinBufferMs, MaxBufferMs);
+            lock (Learned) if (BufferKey != null && Learned.TryGetValue(BufferKey, out int learned)) initial = learned;            _bufferMs = Math.Clamp(initial, MinBufferMs, MaxBufferMs);
             Restart();
         }
 
@@ -232,6 +242,7 @@ namespace SecurityWin
             _addr = null;
             _retryTimer.Stop();
             _watchdog.Stop();
+            SetRendering(false); // sem vídeo, não precisa acompanhar a atualização da tela
             _session++;
             ReleasePlayer();
             _bitmap = null;
@@ -262,6 +273,7 @@ namespace SecurityWin
             ReleasePlayer();
             int session = ++_session;
             FramesShown = 0;
+            ShownJumps = 0; _lastShownMs = 0; _avgShownMs = 0;
             _stuttersSeen = 0; _stutterTimes.Clear(); _lastStutter = 0; _stableNoted = false; // sink novo, contagem nova
             SetState(CameraState.Connecting, "Conectando…");
             _connectingSince = DateTime.Now;
@@ -287,15 +299,14 @@ namespace SecurityWin
         void BuildAndPlay(int session, LibVLC vlc, StreamAddress addr)
         {
             var sink = new FrameSink(_maxWidth);
-            sink.FrameReady += () => OnFrameReady(session, sink);
+            SetRendering(true);
             var media = new Media(vlc, addr.Mrl, FromType.FromLocation);
             // Buffer de rede, ajustado sozinho (ver AdaptBuffer). O live555 (RTSP) usa live-caching;
             // network-caching é o geral. O clock-jitter acompanha o buffer: o padrão do VLC (5000 ms) adia a
             // imagem em até 5 s, e zero faz qualquer oscilação da rede virar quadro descartado (engasgo).
             media.AddOption(":network-caching=" + _bufferMs);
             media.AddOption(":live-caching=" + _bufferMs);
-            media.AddOption(":clock-jitter=" + _bufferMs);
-            if (App.Settings.Transport == "tcp") media.AddOption(":rtsp-tcp");
+            media.AddOption(":clock-jitter=" + _bufferMs);            if (App.Settings.Transport == "tcp") media.AddOption(":rtsp-tcp");
             if (addr.User.Length > 0)
             {
                 media.AddOption(":rtsp-user=" + addr.User);
@@ -346,23 +357,45 @@ namespace SecurityWin
             });
         }
 
-        void OnFrameReady(int session, FrameSink sink)
+        // Os quadros vão para a tela no ritmo de atualização do monitor (CompositionTarget.Rendering), e o
+        // FrameSink decide a cada atualização se já é a hora do próximo (ver FrameSink.Present).
+        static readonly System.Diagnostics.Stopwatch Clock = System.Diagnostics.Stopwatch.StartNew();
+        bool _rendering;
+        double _lastShownMs, _avgShownMs;
+        /// <summary>Pulos na tela desde o Start (diagnóstico; compare com FrameJumps, os da chegada).</summary>
+        public int ShownJumps { get; private set; }
+
+        void SetRendering(bool on)
         {
-            _ui.BeginInvoke(DispatcherPriority.Render, () =>
+            if (on == _rendering) return;
+            _rendering = on;
+            if (on) CompositionTarget.Rendering += OnRendering;
+            else CompositionTarget.Rendering -= OnRendering;
+        }
+
+        void OnRendering(object? sender, EventArgs e)
+        {
+            var sink = _sink;
+            if (sink == null || _disposed) return;
+            double now = Clock.Elapsed.TotalMilliseconds;
+            int copied = sink.Present(ref _bitmap, now);
+            if (copied < 0) return;
+            FramesShown++;
+            // Diagnóstico: pulos na tela (intervalo entre quadros mostrados > 1,7x a média).
+            if (_lastShownMs > 0)
             {
-                sink.FramePending = 0;
-                if (session != _session || _disposed) return;
-                int copied = sink.CopyTo(ref _bitmap);
-                if (copied < 0) return;
-                FramesShown++;
-                if (copied > 0) { Notify(nameof(Frame)); Notify(nameof(HasFrame)); Notify(nameof(Resolution)); }
-                if (_state != CameraState.Live)
-                {
-                    _liveSince = Environment.TickCount64;
-                    _failures = 0;
-                    SetState(CameraState.Live, "Ao vivo");
-                }
-            });
+                double gap = now - _lastShownMs;
+                if (FramesShown > 30 && gap > 1.7 * _avgShownMs) ShownJumps++;
+                _avgShownMs = _avgShownMs == 0 ? gap : _avgShownMs * 0.95 + Math.Min(gap, 1000) * 0.05;
+            }
+            _lastShownMs = now;
+            if (copied > 0) { Notify(nameof(Frame)); Notify(nameof(HasFrame)); Notify(nameof(Resolution)); }
+            if (_state != CameraState.Live)
+            {
+                _liveSince = Environment.TickCount64;
+                _failures = 0;
+                SetState(CameraState.Live, "Ao vivo");
+            }
         }
 
         void OnFailure(int session, string reason)
@@ -496,6 +529,7 @@ namespace SecurityWin
         {
             if (_disposed) return;
             Stop();
+            SetRendering(false);
             _disposed = true;
             VideoEngine.DialogRaised -= OnDialog;
         }
@@ -508,17 +542,15 @@ namespace SecurityWin
         {
             readonly object _gate = new();
             readonly uint _maxWidth;
-            IntPtr _decode, _front;
+            IntPtr _decode;
             int _w, _h, _pitch, _size;
-            bool _hasNew, _closed, _sizeChanged;
+            bool _closed, _sizeChanged;
 
             public readonly MediaPlayer.LibVLCVideoFormatCb Format;
             public readonly MediaPlayer.LibVLCVideoCleanupCb Cleanup;
             public readonly MediaPlayer.LibVLCVideoLockCb Lock;
             public readonly MediaPlayer.LibVLCVideoDisplayCb Display;
 
-            public event Action? FrameReady;
-            public int FramePending;
             public DateTime LastFrameAt { get; private set; } = DateTime.Now;
 
             public FrameSink(uint maxWidth)
@@ -550,7 +582,6 @@ namespace SecurityWin
                     FreeBuffers();
                     _w = (int)w; _h = (int)h; _pitch = (int)w * 4; _size = _pitch * _h;
                     _decode = Marshal.AllocHGlobal(_size);
-                    _front = Marshal.AllocHGlobal(_size);
                     _sizeChanged = true;
                 }
                 return 1;
@@ -567,9 +598,13 @@ namespace SecurityWin
             // Fluidez, medida aqui (thread do VLC), longe de qualquer atraso da interface.
             long _lastDisplay;
             double _avgGapMs;
-            int _frames, _stutters;
+            int _frames, _stutters, _jumps;
+            /// <summary>Pulos curtos (quadro faltando) desde o início da conexão.</summary>
+            public int Jumps => Volatile.Read(ref _jumps);
             /// <summary>Engasgos vistos: quadro que demorou bem mais que o ritmo normal da câmera.</summary>
             public int Stutters => Volatile.Read(ref _stutters);
+            /// <summary>Quadros que o VLC entregou (antes da interface).</summary>
+            public int Delivered => Volatile.Read(ref _frames);
             // Teste (SECURITYWIN_TESTE_ENGASGO=1): segura um quadro a cada ~3 s, para ver o buffer subir.
             static readonly bool FakeStutter = Environment.GetEnvironmentVariable("SECURITYWIN_TESTE_ENGASGO") == "1";
 
@@ -582,6 +617,8 @@ namespace SecurityWin
                     long gap = now - _lastDisplay;
                     // Depois de ~2 s de aquecimento: engasgo = intervalo acima de 4x a média (e de 400 ms).
                     if (_frames > 30 && gap > Math.Max(400, 4 * _avgGapMs)) Interlocked.Increment(ref _stutters);
+                    // Pulo: faltou pelo menos um quadro (intervalo > 1,7x o normal). Na tela, o movimento "salta".
+                    if (_frames > 30 && gap > 1.7 * _avgGapMs) Interlocked.Increment(ref _jumps);
                     double g = Math.Min(gap, 1000); // um engasgo não pode puxar a média para cima
                     _avgGapMs = _avgGapMs == 0 ? g : _avgGapMs * 0.95 + g * 0.05;
                 }
@@ -590,19 +627,49 @@ namespace SecurityWin
                 lock (_gate)
                 {
                     if (_closed || _decode == IntPtr.Zero) return;
-                    Buffer.MemoryCopy((void*)_decode, (void*)_front, _size, _size);
-                    _hasNew = true;
+                    // Pega um buffer livre; com a fila cheia, descarta o quadro mais antigo (a exibição atrasou).
+                    IntPtr buf;
+                    if (_free.Count > 0) buf = _free.Pop();
+                    else if (_ready.Count < MaxQueued) buf = Marshal.AllocHGlobal(_size);
+                    else buf = _ready.Dequeue();
+                    Buffer.MemoryCopy((void*)_decode, (void*)buf, _size, _size);
+                    _ready.Enqueue(buf);
                     LastFrameAt = DateTime.Now;
                 }
-                if (Interlocked.Exchange(ref FramePending, 1) == 0) FrameReady?.Invoke();
             }
 
-            /// <summary>Thread da interface. -1 = nada novo; 0 = copiou; 1 = copiou num bitmap novo (tamanho mudou).</summary>
-            public int CopyTo(ref WriteableBitmap? bitmap)
+            // ----- exibição em ritmo constante
+            // A câmera (ou o VLC, seguindo os carimbos de tempo dela) entrega quadros em ritmo irregular:
+            // dois colados, depois um intervalo dobrado. Na tela isso vira movimento aos saltos. Os quadros
+            // ficam numa fila curta e saem um a um no intervalo médio da câmera, a cada atualização da tela;
+            // a fila mantém ~TargetQueueMs de reserva (acelera um pouco se cresce, segura se esvazia).
+            const int MaxQueued = 10, TargetQueueMs = 250;
+            readonly Queue<IntPtr> _ready = new();
+            readonly Stack<IntPtr> _free = new();
+            double _nextDue;
+            bool _primed;
+
+            /// <summary>
+            /// Thread da interface, a cada atualização da tela: mostra o próximo quadro se for a hora.
+            /// -1 = nada a mostrar agora; 0 = copiou; 1 = copiou num bitmap novo (tamanho mudou).
+            /// </summary>
+            public int Present(ref WriteableBitmap? bitmap, double nowMs)
             {
                 lock (_gate)
                 {
-                    if (_closed || !_hasNew || _front == IntPtr.Zero) return -1;
+                    if (_closed || _ready.Count == 0) return -1;
+                    double interval = Math.Clamp(_avgGapMs, 10, 500);
+                    int target = Math.Clamp((int)Math.Round(TargetQueueMs / interval), 1, MaxQueued - 2);
+                    if (!_primed)
+                    {
+                        // Começo (e depois de esvaziar): junta a reserva antes de soltar, para o ritmo ficar contínuo.
+                        if (_ready.Count < target && _frames > 1 && _avgGapMs > 0) return -1;
+                        _primed = true;
+                        _nextDue = nowMs;
+                    }
+                    if (nowMs + 4 < _nextDue) return -1; // ainda não é a hora (4 ms de folga para o vsync)
+
+                    IntPtr buf = _ready.Dequeue();
                     bool replaced = false;
                     if (bitmap == null || _sizeChanged || bitmap.PixelWidth != _w || bitmap.PixelHeight != _h)
                     {
@@ -610,8 +677,14 @@ namespace SecurityWin
                         replaced = true;
                         _sizeChanged = false;
                     }
-                    bitmap.WritePixels(new Int32Rect(0, 0, _w, _h), _front, _size, _pitch);
-                    _hasNew = false;
+                    bitmap.WritePixels(new Int32Rect(0, 0, _w, _h), buf, _size, _pitch);
+                    _free.Push(buf);
+
+                    // Próximo quadro: no ritmo da câmera, corrigido pelo tamanho da reserva.
+                    int depth = _ready.Count;
+                    double factor = depth > target + 1 ? 0.85 : depth < target - 1 ? 1.15 : 1.0;
+                    _nextDue = Math.Max(_nextDue + interval * factor, nowMs - interval);
+                    if (depth == 0) _primed = false;
                     return replaced ? 1 : 0;
                 }
             }
@@ -634,8 +707,10 @@ namespace SecurityWin
             void FreeBuffers()
             {
                 if (_decode != IntPtr.Zero) Marshal.FreeHGlobal(_decode);
-                if (_front != IntPtr.Zero) Marshal.FreeHGlobal(_front);
-                _decode = _front = IntPtr.Zero;
+                _decode = IntPtr.Zero;
+                while (_ready.Count > 0) Marshal.FreeHGlobal(_ready.Dequeue());
+                while (_free.Count > 0) Marshal.FreeHGlobal(_free.Pop());
+                _primed = false;
             }
         }
     }

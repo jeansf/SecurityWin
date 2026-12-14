@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -160,6 +161,7 @@ namespace SecurityWin
                 // Fluidez: intervalos entre quadros novos, contados a partir do primeiro quadro.
                 var clock = System.Diagnostics.Stopwatch.StartNew();
                 int lastCount = 0; long lastAt = -1, firstAt = -1, maxGap = 0; int gaps250 = 0, gaps500 = 0;
+                var allGaps = new List<long>();
                 var sampler = new DispatcherTimer(DispatcherPriority.Send) { Interval = TimeSpan.FromMilliseconds(10) };
                 sampler.Tick += (_, _) =>
                 {
@@ -172,6 +174,7 @@ namespace SecurityWin
                         if (gap > maxGap) maxGap = gap;
                         if (gap > 250) gaps250++;
                         if (gap > 500) gaps500++;
+                        if (now - firstAt > 3000) allGaps.Add(gap); // depois de 3 s (sem o início)
                     }
                     else firstAt = now;
                     lastAt = now; lastCount = n;
@@ -179,6 +182,15 @@ namespace SecurityWin
                 sampler.Start();
 
                 var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(seconds) };
+                // Pulos: intervalo acima de 1,7x o normal (um quadro que faltou), depois do aquecimento.
+                string Jumps()
+                {
+                    if (allGaps.Count < 10) return "pulos=?";
+                    var sorted = allGaps.OrderBy(g => g).ToList();
+                    long median = sorted[sorted.Count / 2];
+                    int jumps = allGaps.Count(g => g > median * 1.7);
+                    return $"intervaloNormalMs={median}\npulos={jumps}\npulosPorMin={jumps * 60000.0 / Math.Max(1, allGaps.Sum()):0.0}";
+                }
                 t.Tick += (_, _) =>
                 {
                     t.Stop();
@@ -188,10 +200,103 @@ namespace SecurityWin
                         $"quadros={player.FramesShown}\nresolucao={player.Resolution}\nestado={player.State}\ntexto={player.StatusText}\n" +
                         $"primeiroQuadroMs={firstAt}\nfps={(secs > 0 ? player.FramesShown / secs : 0):0.0}\n" +
                         $"maiorIntervaloMs={maxGap}\ntravadas250={gaps250}\ntravadas500={gaps500}\n" +
-                        $"bufferMs={player.BufferMs}\nbufferSubiu={player.BufferRaises}\n");
+                        $"bufferMs={player.BufferMs}\nbufferSubiu={player.BufferRaises}\nentreguesVlc={player.FramesDelivered}\npulosVlc={player.FrameJumps}\n{Jumps()}\n");
                     string? photo = Environment.GetEnvironmentVariable("SECURITYWIN_TESTE_FOTO");
                     if (!string.IsNullOrEmpty(photo)) { try { player.SavePng(photo); } catch { /* sem quadro */ } }
                     player.Dispose();
+                    P2pTunnel.CloseAll();
+                    app.Shutdown();
+                };
+                t.Start();
+            }
+            catch (Exception ex)
+            {
+                File.WriteAllText(outFile, "erro=" + ex);
+                app.Shutdown();
+            }
+        }
+
+        /// <summary>
+        /// Toca ao mesmo tempo todas as câmeras do mosaico (configuração real, qualidade baixa como no
+        /// mosaico, ou alta com SECURITYWIN_TESTE_ALTA=1) e grava a fluidez de cada uma. Sem janela e sem
+        /// imagens; o arquivo não tem nome, endereço nem senha das câmeras. Para diagnóstico.
+        /// </summary>
+        public static void SelfTestMosaic(App app, string outFile)
+        {
+            try
+            {
+                VideoEngine.DebugLogFile = outFile + ".vlc.log";
+                bool high = Environment.GetEnvironmentVariable("SECURITYWIN_TESTE_ALTA") == "1";
+                var players = new List<(Camera cam, CameraPlayer player, int[] stat)>(); // stat: último, maiorGap, >250, >500
+                MainWindow? window = null;
+                if (Environment.GetEnvironmentVariable("SECURITYWIN_TESTE_JANELA") == "1")
+                {
+                    // Janela real: mede também o custo de desenhar os vídeos na tela.
+                    window = new MainWindow();
+                    window.Show();
+                    foreach (var (c, p) in window.DebugPlayers()) players.Add((c, p, new int[4]));
+                }
+                else
+                {
+                    foreach (var c in App.Settings.Cameras.Where(c => c.Enabled))
+                    {
+                        var p = new CameraPlayer(app.Dispatcher) { BufferKey = c.Id + (high ? ":alta" : ":baixa") };
+                        var cam = c;
+                        p.Start(() => CameraSource.Get(cam, high), audio: false, maxWidth: high ? 1920u : 960u);
+                        players.Add((c, p, new int[4]));
+                    }
+                }
+                int renders = 0;
+                EventHandler onRender = (_, _) => renders++;
+                System.Windows.Media.CompositionTarget.Rendering += onRender;
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                var cams = players.Select(x => x.cam).ToList();
+                var lastAt = new long[cams.Count];
+                int seconds = int.TryParse(Environment.GetEnvironmentVariable("SECURITYWIN_TESTE_SEGUNDOS"), out int s) ? Math.Clamp(s, 5, 300) : 40;
+                var first = new long[cams.Count];
+                for (int i = 0; i < first.Length; i++) { first[i] = -1; lastAt[i] = -1; }
+                var sampler = new DispatcherTimer(DispatcherPriority.Send) { Interval = TimeSpan.FromMilliseconds(10) };
+                sampler.Tick += (_, _) =>
+                {
+                    long now = clock.ElapsedMilliseconds;
+                    for (int i = 0; i < players.Count; i++)
+                    {
+                        var (_, p, st) = players[i];
+                        int n = p.FramesShown;
+                        if (n == st[0]) continue;
+                        if (n < st[0]) { st[0] = n; lastAt[i] = now; continue; } // reconectou
+                        if (lastAt[i] >= 0)
+                        {
+                            long gap = now - lastAt[i];
+                            if (gap > st[1]) st[1] = (int)gap;
+                            if (gap > 250) st[2]++;
+                            if (gap > 500) st[3]++;
+                        }
+                        else first[i] = now;
+                        lastAt[i] = now; st[0] = n;
+                    }
+                };
+                sampler.Start();
+                var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(seconds) };
+                t.Tick += (_, _) =>
+                {
+                    t.Stop();
+                    sampler.Stop();
+                    var sb = new System.Text.StringBuilder();
+                    for (int i = 0; i < players.Count; i++)
+                    {
+                        var (c, p, st) = players[i];
+                        double secs = first[i] >= 0 ? (clock.ElapsedMilliseconds - first[i]) / 1000.0 : 0;
+                        sb.Append($"#{i + 1} {c.Kind} canal={c.Channel} estado={p.State} res={p.Resolution} ")
+                          .Append($"fps={(secs > 0 ? p.FramesShown / secs : 0):0.0} vlc={p.FramesDelivered} tela={p.FramesShown} pulosChegada={p.FrameJumps} pulosTela={p.ShownJumps} ")
+                          .Append($"maiorIntervaloMs={st[1]} travadas250={st[2]} travadas500={st[3]} ")
+                          .Append($"bufferMs={p.BufferMs} bufferSubiu={p.BufferRaises}\n");
+                        if (window == null) p.Dispose();
+                    }
+                    System.Windows.Media.CompositionTarget.Rendering -= onRender;
+                    sb.Append($"desenhos/s={renders / clock.Elapsed.TotalSeconds:0.0} janela={(window != null ? $"{window.ActualWidth:0}x{window.ActualHeight:0}" : "nenhuma")}\n");
+                    File.WriteAllText(outFile, sb.ToString());
+                    window?.Close();
                     P2pTunnel.CloseAll();
                     app.Shutdown();
                 };
