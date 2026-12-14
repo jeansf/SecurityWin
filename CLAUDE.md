@@ -63,8 +63,8 @@ Start-Process ".\dist\SecurityWin.exe"
 | `CameraSource.cs` | Monta os endereços (`StreamAddress`: `Mrl` com senha, `Safe` sem), `CleanHost` (aceita `http://ddns/`), `Validate`, textos e ícones por tipo. |
 | `Video.cs` | `VideoEngine` (LibVLC único, diálogos, log de depuração) e `CameraPlayer` (callbacks → `WriteableBitmap`, estados `Idle/Connecting/Live/Retrying/AuthFailed`, reconexão, vigia, foto em PNG; `Start` aceita um resolvedor de endereço para o P2P). |
 | `P2pTunnel.cs` | Túnel P2P da Intelbras via `libt2u.dll` (ver seção acima). Arquivos proprietários fora do repositório. |
-| `MainWindow.xaml(.cs)` | Mosaico (`WrapPanel` com `TileWidth/TileHeight` calculados em `ApplyLayout`), tela grande (`OpenFocus`/`CloseFocus`, ← →, som, foto), tela cheia (F11), aviso rápido (`ShowBanner`), menu de contexto dos quadros. Fechar = esconder. |
-| `ManageWindow.xaml(.cs)` | Lista de câmeras: chave "no mosaico", ordem, editar, remover (segundo clique), busca, TCP/UDP, **exportar/importar** (ícones no rodapé). |
+| `MainWindow.xaml(.cs)` | Mosaico (`WrapPanel` com `TileWidth/TileHeight` calculados em `ApplyLayout`; no quadro: 1 clique seleciona/foca, 2 cliques abrem em tela grande, **arrastar reordena**), tela grande (`OpenFocus`/`CloseFocus`, ← →, som, foto), tela cheia (F11), aviso rápido (`ShowBanner`), menu de contexto dos quadros. Fechar = esconder. |
+| `ManageWindow.xaml(.cs)` | Lista de câmeras: chave "no mosaico", ordem (setas **ou arrastar** a linha), editar, remover (segundo clique), busca, TCP/UDP, **exportar/importar** (ícones no rodapé). |
 | `ConfigTransfer.cs` | Exporta/importa as câmeras num `.json` portável. Senhas em texto no arquivo (o DPAPI é preso à máquina) e recriptografadas ao importar. |
 | `CameraEditWindow.xaml(.cs)` | Cadastro (Tapo / Intelbras P2P / RTSP), dicas por tipo, **Testar** (prévia em qualidade baixa). |
 | `TrayIcon.cs` | Ícone e menu escuro da bandeja: câmeras (abre em tela grande), Abrir, Adicionar, Gerenciar, iniciar com o Windows, pasta das fotos, Sair. |
@@ -92,3 +92,4 @@ O tipo `p2p` alcança um gravador Intelbras pela nuvem ("Intelbras Cloud"), **se
 
 - 2026-12-13: versão inicial (mosaico, tela grande, tela cheia, fotos, cadastro com teste, bandeja, MSI e CI). Testado com o vídeo da tela e com um gravador Intelbras iMHDX por RTSP via internet (resolvido o caso "sessão abre, mas não chega vídeo" com `:no-audio`).
 - 2026-12-13: campo Canal do Intelbras aceita vários canais (`1-8`, `1,3,5`) e cria uma câmera por canal.
+- 2026-12-13: tipo "Intelbras P2P" (nuvem, sem SIM Next); exportar/importar config; baixa latência (`clock-jitter=0`); mosaico com clique=seleciona / duplo=tela grande / arrastar=reordena; Gerenciar com arrastar; CI injeta os arquivos P2P via Secrets (libt2u cifrada + `p2p.key`).
