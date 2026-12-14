@@ -259,7 +259,13 @@ namespace SecurityWin
             var sink = new FrameSink(_maxWidth);
             sink.FrameReady += () => OnFrameReady(session, sink);
             var media = new Media(vlc, addr.Mrl, FromType.FromLocation);
+            // Buffer de rede. O live555 (RTSP) usa live-caching; network-caching é o geral.
             media.AddOption(":network-caching=" + App.Settings.BufferMs);
+            media.AddOption(":live-caching=" + App.Settings.BufferMs);
+            // Ao vivo com baixa latência: o VLC, por padrão, adia a exibição em até clock-jitter=5000 ms
+            // (os ~5 s de atraso). Zerar o jitter e o sincronismo de relógio deixa a imagem perto do tempo real.
+            media.AddOption(":clock-jitter=0");
+            media.AddOption(":clock-synchro=0");
             if (App.Settings.Transport == "tcp") media.AddOption(":rtsp-tcp");
             if (addr.User.Length > 0)
             {

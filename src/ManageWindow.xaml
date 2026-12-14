@@ -119,6 +119,10 @@
                 <Grid>
                     <TextBlock x:Name="CountText" Foreground="#FF8E8E93" FontSize="12.5" VerticalAlignment="Center" />
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Button Style="{StaticResource MiniIconBtn}" Content="&#xE896;" Click="Import_Click" Margin="0,0,2,0"
+                                ToolTip="Importar câmeras de um arquivo" />
+                        <Button Style="{StaticResource MiniIconBtn}" Content="&#xE898;" Click="Export_Click" Margin="0,0,10,0"
+                                ToolTip="Exportar câmeras para um arquivo (backup)" />
                         <Button Style="{StaticResource Btn}" Click="Add_Click" Margin="0,0,8,0">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="&#xE710;" FontFamily="{StaticResource IconFont}" FontSize="12" VerticalAlignment="Center" Margin="0,1,8,0" />

@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Windows;
@@ -63,6 +64,37 @@ namespace SecurityWin
                     Password = Environment.GetEnvironmentVariable("SECURITYWIN_P2P_PASS") ?? "",
                 };
                 DemoCapture.SelfTestCamera(this, cam, e.Args[pt + 3]);
+                return;
+            }
+            // --exportar <arquivo.json>: salva as câmeras num arquivo portável (backup), sem janela.
+            int ex = Array.FindIndex(e.Args, a => a.Equals("--exportar", StringComparison.OrdinalIgnoreCase));
+            if (ex >= 0 && ex + 1 < e.Args.Length)
+            {
+                Settings = Settings.Load(out _);
+                try { File.WriteAllText(e.Args[ex + 1], ConfigTransfer.Export(Settings)); }
+                catch (Exception x) { Log.Error(x); }
+                Shutdown();
+                return;
+            }
+            // --importar <arquivo.json>: substitui as câmeras pelas do arquivo (backup), sem janela.
+            int im = Array.FindIndex(e.Args, a => a.Equals("--importar", StringComparison.OrdinalIgnoreCase));
+            if (im >= 0 && im + 1 < e.Args.Length)
+            {
+                Settings = Settings.Load(out _);
+                try
+                {
+                    if (ConfigTransfer.TryImport(File.ReadAllText(e.Args[im + 1]), out var r) && r.Cameras.Count > 0)
+                    {
+                        Settings.Cameras.Clear();
+                        Settings.Columns = r.Columns;
+                        Settings.Transport = r.Transport;
+                        Settings.BufferMs = r.BufferMs;
+                        foreach (var c in r.Cameras) Settings.Cameras.Add(c);
+                        Settings.Save();
+                    }
+                }
+                catch (Exception x) { Log.Error(x); }
+                Shutdown();
                 return;
             }
 

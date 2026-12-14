@@ -21,6 +21,8 @@ Start-Process ".\dist\SecurityWin.exe"
 
 - `SecurityWin.exe --captura <pasta>`: salva `mosaico.png`, `tela-grande.png`, `gerenciar.png` e `camera.png` com câmeras de exemplo (cenas desenhadas no código, sem rede, pasta de dados temporária). Use para **regerar os prints de `docs/`**. Nunca tire print das câmeras reais.
 - `SecurityWin.exe --autoteste "<endereço>[|:opção|:opção]" <saida.txt>`: toca o endereço sem janela por 10 s (ou `SECURITYWIN_TESTE_SEGUNDOS`) e grava `quadros=`, `resolucao=`, `estado=`. Também grava o log completo do VLC em `<saida.txt>.vlc.log`, **que pode conter a senha**: apague depois. Para testar sem câmera: `"screen://|:screen-width=1280|:screen-height=720|:screen-fps=15"` (a tela inteira com vários monitores passa do limite do VLC e falha).
+- `SecurityWin.exe --exportar <arquivo.json>` / `--importar <arquivo.json>`: backup por linha de comando (mesma lógica do `ConfigTransfer`; `--importar` **substitui** as câmeras). Sem janela. Não atualiza uma instância já aberta.
+- `SecurityWin.exe --p2p-teste <serial> <canal> <saida.txt>`: testa o túnel P2P integrado (usuário/senha via `SECURITYWIN_P2P_USER`/`_PASS`; `SECURITYWIN_P2P_HIGH=0` para o stream secundário). Diagnóstico.
 
 ## Instalador e CI
 
@@ -38,6 +40,7 @@ Start-Process ".\dist\SecurityWin.exe"
 - **Nunca chame `Stop()`/`Dispose()` do `MediaPlayer` na thread da interface nem dentro de eventos do VLC**: trava. `ReleasePlayer` faz isso num `Task.Run`. Eventos do VLC (`EncounteredError`, `EndReached`, `Playing`) só fazem `BeginInvoke`/`Task.Run`. `_session` invalida callbacks de players antigos.
 - **Nunca use `:no-audio`**: gravadores Intelbras/Dahua (testado num iMHDX) aceitam o login e abrem a sessão, mas **não mandam vídeo** se a faixa de áudio não for configurada (`live555: no data received in 10s`). Sem som = `SetAudioOutput("adummy")`; com som = `Mute`, reaplicado no evento `Playing` (antes disso o VLC ignora).
 - Credenciais vão na URL (escapadas) e também em `:rtsp-user`/`:rtsp-pwd`. Senha recusada vira o estado `AuthFailed` ("Usuário ou senha recusados"), casado pelo host (`VideoEngine.DialogRaised`). Com credenciais informadas o VLC **não** abre diálogo: `WatchAuthFailure` junta as mensagens de log do live555 "authentication failed" + "Failed to connect with rtsp://host…" (mesma thread). Caso comum: Tapo cadastrada com a conta TP-Link em vez da "Conta da câmera".
+- **Baixa latência ao vivo**: o VLC adia a exibição em até `clock-jitter=5000` ms (os ~5 s de atraso clássicos). `BuildAndPlay` passa `:clock-jitter=0`, `:clock-synchro=0` e `:live-caching`/`:network-caching = BufferMs`. Mexeu nisso? Teste em tela grande (P2P) e numa Tapo local.
 - Reconexão: erro/fim → 3, 6, 12, 24, 30 s. Vigia: sem quadro em 20 s (conectando ou ao vivo) → reconecta.
 - Mosaico usa a qualidade baixa (Tapo `/stream2`, Intelbras `subtype=1`, RTSP `urlSecundaria`) com largura máx. 960; se o quadro passar de 900 DIP, troca para a alta. Tela grande: alta, até 2560, com som (mudo de início).
 - Janela fechada ou minimizada = todos os players parados (economia de banda).
@@ -60,7 +63,8 @@ Start-Process ".\dist\SecurityWin.exe"
 | `Video.cs` | `VideoEngine` (LibVLC único, diálogos, log de depuração) e `CameraPlayer` (callbacks → `WriteableBitmap`, estados `Idle/Connecting/Live/Retrying/AuthFailed`, reconexão, vigia, foto em PNG; `Start` aceita um resolvedor de endereço para o P2P). |
 | `P2pTunnel.cs` | Túnel P2P da Intelbras via `libt2u.dll` (ver seção acima). Arquivos proprietários fora do repositório. |
 | `MainWindow.xaml(.cs)` | Mosaico (`WrapPanel` com `TileWidth/TileHeight` calculados em `ApplyLayout`), tela grande (`OpenFocus`/`CloseFocus`, ← →, som, foto), tela cheia (F11), aviso rápido (`ShowBanner`), menu de contexto dos quadros. Fechar = esconder. |
-| `ManageWindow.xaml(.cs)` | Lista de câmeras: chave "no mosaico", ordem, editar, remover (segundo clique), busca, TCP/UDP. |
+| `ManageWindow.xaml(.cs)` | Lista de câmeras: chave "no mosaico", ordem, editar, remover (segundo clique), busca, TCP/UDP, **exportar/importar** (ícones no rodapé). |
+| `ConfigTransfer.cs` | Exporta/importa as câmeras num `.json` portável. Senhas em texto no arquivo (o DPAPI é preso à máquina) e recriptografadas ao importar. |
 | `CameraEditWindow.xaml(.cs)` | Cadastro (Tapo / Intelbras P2P / RTSP), dicas por tipo, **Testar** (prévia em qualidade baixa). |
 | `TrayIcon.cs` | Ícone e menu escuro da bandeja: câmeras (abre em tela grande), Abrir, Adicionar, Gerenciar, iniciar com o Windows, pasta das fotos, Sair. |
 | `DemoCapture.cs` | `--captura` e `--autoteste` (acima). |

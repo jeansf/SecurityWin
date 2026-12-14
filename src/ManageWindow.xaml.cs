@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -6,6 +8,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using Microsoft.Win32;
 
 namespace SecurityWin
 {
@@ -139,6 +142,92 @@ namespace SecurityWin
         }
 
         void Add_Click(object sender, RoutedEventArgs e) => App.Current.OpenEditor(null, this);
+
+        /// <summary>Exporta as câmeras para um .json portável (senhas em texto; avisa antes).</summary>
+        void Export_Click(object sender, RoutedEventArgs e)
+        {
+            if (App.Settings.Cameras.Count == 0)
+            {
+                MessageBox.Show(this, "Não há câmeras para exportar.", "Exportar", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            var ok = MessageBox.Show(this,
+                "O arquivo vai conter as senhas das câmeras em texto legível, para poder ser usado em outro computador. " +
+                "Guarde-o em local seguro e não compartilhe.\n\nContinuar?",
+                "Exportar configurações", MessageBoxButton.OKCancel, MessageBoxImage.Warning);
+            if (ok != MessageBoxResult.OK) return;
+
+            var dlg = new SaveFileDialog
+            {
+                Title = "Exportar câmeras",
+                FileName = "securitywin-cameras.json",
+                DefaultExt = ".json",
+                Filter = "Configuração do SecurityWin (*.json)|*.json",
+                AddExtension = true,
+            };
+            if (dlg.ShowDialog(this) != true) return;
+            try
+            {
+                File.WriteAllText(dlg.FileName, ConfigTransfer.Export(App.Settings));
+                MessageBox.Show(this, $"{App.Settings.Cameras.Count} câmera(s) exportada(s) para\n{dlg.FileName}",
+                    "Exportar", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex);
+                MessageBox.Show(this, "Não foi possível salvar o arquivo.", "Exportar", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        /// <summary>Importa câmeras de um .json exportado: substituir todas ou adicionar às atuais.</summary>
+        void Import_Click(object sender, RoutedEventArgs e)
+        {
+            var dlg = new OpenFileDialog
+            {
+                Title = "Importar câmeras",
+                DefaultExt = ".json",
+                Filter = "Configuração do SecurityWin (*.json)|*.json|Todos os arquivos (*.*)|*.*",
+                CheckFileExists = true,
+            };
+            if (dlg.ShowDialog(this) != true) return;
+
+            ConfigTransfer.ImportResult imported;
+            try
+            {
+                if (!ConfigTransfer.TryImport(File.ReadAllText(dlg.FileName), out imported) || imported.Cameras.Count == 0)
+                {
+                    MessageBox.Show(this, "O arquivo não parece ser uma exportação de câmeras do SecurityWin.",
+                        "Importar", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex);
+                MessageBox.Show(this, "Não foi possível ler o arquivo.", "Importar", MessageBoxButton.OK, MessageBoxImage.Error);
+                return;
+            }
+
+            var choice = MessageBox.Show(this,
+                $"Importar {imported.Cameras.Count} câmera(s) de \"{Path.GetFileName(dlg.FileName)}\".\n\n" +
+                "Sim = substituir todas as câmeras atuais.\n" +
+                "Não = adicionar às câmeras atuais.\n" +
+                "Cancelar = não fazer nada.",
+                "Importar configurações", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+            if (choice == MessageBoxResult.Cancel) return;
+
+            if (choice == MessageBoxResult.Yes)
+            {
+                App.Settings.Cameras.Clear();
+                App.Settings.Columns = imported.Columns;
+                App.Settings.Transport = imported.Transport;
+                App.Settings.BufferMs = imported.BufferMs;
+            }
+            foreach (var c in imported.Cameras) App.Settings.Cameras.Add(c);
+            App.Current.SaveSettings();
+            MessageBox.Show(this, $"{imported.Cameras.Count} câmera(s) importada(s).",
+                "Importar", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
 
         void Transport_Checked(object sender, RoutedEventArgs e)
         {
