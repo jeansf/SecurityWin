@@ -49,7 +49,10 @@ namespace SecurityWin
         [JsonPropertyName("colunas")] public string Columns { get; set; } = "auto";
         /// <summary>"tcp" (mais estável) | "udp" (menos atraso, pode falhar fora de casa).</summary>
         [JsonPropertyName("transporte")] public string Transport { get; set; } = "tcp";
-        /// <summary>Atraso de rede em ms (buffer do LibVLC). Mais alto = mais estável, mais atrasado.</summary>
+        /// <summary>
+        /// Buffer inicial mínimo em ms. O buffer de verdade é ajustado sozinho por câmera (ver
+        /// <see cref="CameraPlayer"/>): começa em pelo menos 1 s e cresce se a imagem engasgar.
+        /// </summary>
         [JsonPropertyName("bufferMs")] public int BufferMs { get; set; } = 500;
 
         static readonly JsonSerializerOptions Json = new()
@@ -104,8 +107,7 @@ namespace SecurityWin
             }
             if (Columns != "auto" && Columns != "1" && Columns != "2" && Columns != "3" && Columns != "4") Columns = "auto";
             if (Transport != "tcp" && Transport != "udp") Transport = "tcp";
-            BufferMs = Math.Clamp(BufferMs, 100, 5000);
-        }
+            BufferMs = Math.Clamp(BufferMs, 100, 5000);        }
 
         public void Save()
         {

@@ -127,12 +127,22 @@ namespace SecurityWin
             foreach (var t in _tiles)
             {
                 bool want = play && _focus == null;
-                if (want && !t.Player.IsRunning) { var cam = t.Camera; bool high = _tilesHigh; t.Player.Start(() => CameraSource.Get(cam, high), audio: false, maxWidth: _tilesHigh ? 1920u : 960u); }
+                if (want && !t.Player.IsRunning)
+                {
+                    var cam = t.Camera; bool high = _tilesHigh;
+                    t.Player.BufferKey = cam.Id + (high ? ":alta" : ":baixa"); // buffer aprendido por câmera e qualidade
+                    t.Player.Start(() => CameraSource.Get(cam, high), audio: false, maxWidth: high ? 1920u : 960u);
+                }
                 else if (!want && t.Player.IsRunning) t.Player.Stop();
             }
             if (_focus != null)
             {
-                if (play && !_focus.Player.IsRunning) { var cam = _focus.Camera; _focus.Player.Start(() => CameraSource.Get(cam, true), audio: true, maxWidth: 2560); }
+                if (play && !_focus.Player.IsRunning)
+                {
+                    var cam = _focus.Camera;
+                    _focus.Player.BufferKey = cam.Id + ":alta";
+                    _focus.Player.Start(() => CameraSource.Get(cam, true), audio: true, maxWidth: 2560);
+                }
                 else if (!play && _focus.Player.IsRunning) _focus.Player.Stop();
             }
             UpdateSummary();

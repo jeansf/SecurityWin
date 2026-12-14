@@ -152,16 +152,43 @@ namespace SecurityWin
             {
                 Settings.FolderOverride = Path.Combine(Path.GetTempPath(), "SecurityWin-teste-" + Guid.NewGuid().ToString("N"));
                 VideoEngine.DebugLogFile = outFile + ".vlc.log";
-                var player = new CameraPlayer(app.Dispatcher);
+                var player = new CameraPlayer(app.Dispatcher) { BufferKey = "teste" };
                 bool high = (Environment.GetEnvironmentVariable("SECURITYWIN_P2P_HIGH") ?? "1") != "0";
                 player.Start(() => CameraSource.Get(cam, high), audio: false, maxWidth: 2560);
                 int seconds = int.TryParse(Environment.GetEnvironmentVariable("SECURITYWIN_TESTE_SEGUNDOS"), out int s) ? Math.Clamp(s, 3, 120) : 18;
+
+                // Fluidez: intervalos entre quadros novos, contados a partir do primeiro quadro.
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                int lastCount = 0; long lastAt = -1, firstAt = -1, maxGap = 0; int gaps250 = 0, gaps500 = 0;
+                var sampler = new DispatcherTimer(DispatcherPriority.Send) { Interval = TimeSpan.FromMilliseconds(10) };
+                sampler.Tick += (_, _) =>
+                {
+                    int n = player.FramesShown;
+                    if (n == lastCount) return;
+                    long now = clock.ElapsedMilliseconds;
+                    if (lastAt >= 0)
+                    {
+                        long gap = now - lastAt;
+                        if (gap > maxGap) maxGap = gap;
+                        if (gap > 250) gaps250++;
+                        if (gap > 500) gaps500++;
+                    }
+                    else firstAt = now;
+                    lastAt = now; lastCount = n;
+                };
+                sampler.Start();
+
                 var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(seconds) };
                 t.Tick += (_, _) =>
                 {
                     t.Stop();
+                    sampler.Stop();
+                    double secs = firstAt >= 0 ? (clock.ElapsedMilliseconds - firstAt) / 1000.0 : 0;
                     File.WriteAllText(outFile,
-                        $"quadros={player.FramesShown}\nresolucao={player.Resolution}\nestado={player.State}\ntexto={player.StatusText}\n");
+                        $"quadros={player.FramesShown}\nresolucao={player.Resolution}\nestado={player.State}\ntexto={player.StatusText}\n" +
+                        $"primeiroQuadroMs={firstAt}\nfps={(secs > 0 ? player.FramesShown / secs : 0):0.0}\n" +
+                        $"maiorIntervaloMs={maxGap}\ntravadas250={gaps250}\ntravadas500={gaps500}\n" +
+                        $"bufferMs={player.BufferMs}\nbufferSubiu={player.BufferRaises}\n");
                     string? photo = Environment.GetEnvironmentVariable("SECURITYWIN_TESTE_FOTO");
                     if (!string.IsNullOrEmpty(photo)) { try { player.SavePng(photo); } catch { /* sem quadro */ } }
                     player.Dispose();

@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -162,6 +163,30 @@ namespace SecurityWin
         public string StatusText => _statusText;
         /// <summary>Quadros mostrados desde o último Start (modo --autoteste).</summary>
         public int FramesShown { get; private set; }
+
+        /// <summary>
+        /// Chave para lembrar o buffer aprendido (ex.: id da câmera + qualidade). Sem chave, o ajuste vale
+        /// só enquanto este player existir.
+        /// </summary>
+        public string? BufferKey { get; set; }
+        /// <summary>Buffer de rede em uso, em ms (ajustado sozinho).</summary>
+        public int BufferMs => _bufferMs;
+        /// <summary>Quantas vezes o buffer subiu por engasgo desde o Start (diagnóstico).</summary>
+        public int BufferRaises { get; private set; }
+
+        // ----- buffer automático
+        // Começa em StartBufferMs (ou no que a câmera aprendeu). Se a imagem engasgar (quadro que demora bem
+        // mais que o ritmo normal) StutterLimit vezes em StutterWindowMs, o buffer sobe 60% e o vídeo
+        // reconecta com ele. Estável por StableMs, a próxima conexão usa 20% a menos (não reconecta só para
+        // baixar). Os valores aprendidos ficam na memória enquanto o app estiver aberto.
+        const int StartBufferMs = 1000, MinBufferMs = 400, MaxBufferMs = 5000;
+        const int StutterLimit = 3, StutterWindowMs = 30000, RaiseCooldownMs = 20000, StableMs = 180000;
+        static readonly Dictionary<string, int> Learned = new();
+        int _bufferMs = StartBufferMs;
+        int _stuttersSeen;
+        readonly Queue<long> _stutterTimes = new();
+        long _liveSince, _lastStutter, _lastRaise;
+        bool _stableNoted;
         public string Resolution => _bitmap == null ? "" : $"{_bitmap.PixelWidth}×{_bitmap.PixelHeight}";
         public bool IsRunning => _resolver != null;
 
@@ -193,6 +218,10 @@ namespace SecurityWin
             _audio = audio;
             _maxWidth = Math.Max(160, maxWidth);
             _failures = 0;
+            BufferRaises = 0;
+            int initial = Math.Max(StartBufferMs, App.Settings.BufferMs);
+            lock (Learned) if (BufferKey != null && Learned.TryGetValue(BufferKey, out int learned)) initial = learned;
+            _bufferMs = Math.Clamp(initial, MinBufferMs, MaxBufferMs);
             Restart();
         }
 
@@ -233,6 +262,7 @@ namespace SecurityWin
             ReleasePlayer();
             int session = ++_session;
             FramesShown = 0;
+            _stuttersSeen = 0; _stutterTimes.Clear(); _lastStutter = 0; _stableNoted = false; // sink novo, contagem nova
             SetState(CameraState.Connecting, "Conectando…");
             _connectingSince = DateTime.Now;
             _watchdog.Start();
@@ -259,13 +289,12 @@ namespace SecurityWin
             var sink = new FrameSink(_maxWidth);
             sink.FrameReady += () => OnFrameReady(session, sink);
             var media = new Media(vlc, addr.Mrl, FromType.FromLocation);
-            // Buffer de rede. O live555 (RTSP) usa live-caching; network-caching é o geral.
-            media.AddOption(":network-caching=" + App.Settings.BufferMs);
-            media.AddOption(":live-caching=" + App.Settings.BufferMs);
-            // Ao vivo com baixa latência: o VLC, por padrão, adia a exibição em até clock-jitter=5000 ms
-            // (os ~5 s de atraso). Zerar o jitter e o sincronismo de relógio deixa a imagem perto do tempo real.
-            media.AddOption(":clock-jitter=0");
-            media.AddOption(":clock-synchro=0");
+            // Buffer de rede, ajustado sozinho (ver AdaptBuffer). O live555 (RTSP) usa live-caching;
+            // network-caching é o geral. O clock-jitter acompanha o buffer: o padrão do VLC (5000 ms) adia a
+            // imagem em até 5 s, e zero faz qualquer oscilação da rede virar quadro descartado (engasgo).
+            media.AddOption(":network-caching=" + _bufferMs);
+            media.AddOption(":live-caching=" + _bufferMs);
+            media.AddOption(":clock-jitter=" + _bufferMs);
             if (App.Settings.Transport == "tcp") media.AddOption(":rtsp-tcp");
             if (addr.User.Length > 0)
             {
@@ -329,6 +358,7 @@ namespace SecurityWin
                 if (copied > 0) { Notify(nameof(Frame)); Notify(nameof(HasFrame)); Notify(nameof(Resolution)); }
                 if (_state != CameraState.Live)
                 {
+                    _liveSince = Environment.TickCount64;
                     _failures = 0;
                     SetState(CameraState.Live, "Ao vivo");
                 }
@@ -372,6 +402,43 @@ namespace SecurityWin
                 ScheduleRetry("Sem resposta");
             else if (_state == CameraState.Live && _sink != null && (DateTime.Now - _sink.LastFrameAt).TotalSeconds > WatchdogSeconds)
                 ScheduleRetry("Imagem parou");
+            else if (_state == CameraState.Live && _sink != null)
+                AdaptBuffer(_sink);
+        }
+
+        /// <summary>Buffer automático (chamado pelo vigia, a cada 2 s, com a câmera ao vivo).</summary>
+        void AdaptBuffer(FrameSink sink)
+        {
+            long now = Environment.TickCount64;
+            int total = sink.Stutters;
+            for (int i = _stuttersSeen; i < total; i++) { _stutterTimes.Enqueue(now); _lastStutter = now; }
+            _stuttersSeen = total;
+            while (_stutterTimes.Count > 0 && now - _stutterTimes.Peek() > StutterWindowMs) _stutterTimes.Dequeue();
+
+            if (_stutterTimes.Count >= StutterLimit && _bufferMs < MaxBufferMs && now - _lastRaise > RaiseCooldownMs)
+            {
+                int old = _bufferMs;
+                _bufferMs = Math.Min(MaxBufferMs, (int)Math.Round(_bufferMs * 1.6 / 100) * 100);
+                _lastRaise = now;
+                BufferRaises++;
+                Remember(_bufferMs);
+                Log.Info($"Vídeo: imagem engasgando ({_stutterTimes.Count} em {StutterWindowMs / 1000} s); buffer de {old} para {_bufferMs} ms");
+                Restart(); // o VLC só aplica o buffer novo numa conexão nova; o último quadro continua na tela
+                return;
+            }
+
+            // Estável há bastante tempo: a próxima conexão pode usar um buffer menor (menos atraso).
+            if (!_stableNoted && _bufferMs > MinBufferMs && now - Math.Max(_liveSince, _lastStutter) > StableMs)
+            {
+                _stableNoted = true;
+                Remember(Math.Max(MinBufferMs, (int)Math.Round(_bufferMs * 0.8 / 100) * 100));
+            }
+        }
+
+        void Remember(int ms)
+        {
+            if (BufferKey == null) return;
+            lock (Learned) Learned[BufferKey] = ms;
         }
 
         void OnDialog(bool login, string text)
@@ -497,8 +564,29 @@ namespace SecurityWin
                 return IntPtr.Zero;
             }
 
+            // Fluidez, medida aqui (thread do VLC), longe de qualquer atraso da interface.
+            long _lastDisplay;
+            double _avgGapMs;
+            int _frames, _stutters;
+            /// <summary>Engasgos vistos: quadro que demorou bem mais que o ritmo normal da câmera.</summary>
+            public int Stutters => Volatile.Read(ref _stutters);
+            // Teste (SECURITYWIN_TESTE_ENGASGO=1): segura um quadro a cada ~3 s, para ver o buffer subir.
+            static readonly bool FakeStutter = Environment.GetEnvironmentVariable("SECURITYWIN_TESTE_ENGASGO") == "1";
+
             unsafe void OnDisplay(IntPtr opaque, IntPtr picture)
             {
+                long now = Environment.TickCount64;
+                if (FakeStutter && _frames > 0 && _frames % 45 == 0) { Thread.Sleep(700); now = Environment.TickCount64; }
+                if (_lastDisplay > 0)
+                {
+                    long gap = now - _lastDisplay;
+                    // Depois de ~2 s de aquecimento: engasgo = intervalo acima de 4x a média (e de 400 ms).
+                    if (_frames > 30 && gap > Math.Max(400, 4 * _avgGapMs)) Interlocked.Increment(ref _stutters);
+                    double g = Math.Min(gap, 1000); // um engasgo não pode puxar a média para cima
+                    _avgGapMs = _avgGapMs == 0 ? g : _avgGapMs * 0.95 + g * 0.05;
+                }
+                _lastDisplay = now;
+                _frames++;
                 lock (_gate)
                 {
                     if (_closed || _decode == IntPtr.Zero) return;
