@@ -50,12 +50,14 @@
   <!-- Servidor e chaves do cliente Intelbras para o túnel P2P (p2p.key). O protocolo é
        implementado no próprio app (pasta P2p/), mas esses valores são do fabricante e NÃO vão
        para o repositório (veja o .gitignore). Sem o arquivo, o app compila e roda; só o tipo
-       "Intelbras P2P" fica indisponível. -->
+       "Intelbras P2P" fica indisponível.
+       Vai como recurso EMBUTIDO no exe (não como arquivo solto ao lado): assim as Releases não
+       expõem um .key fácil de abrir. Não é criptografia — quem desmontar o exe ainda extrai; é só
+       para não deixar o arquivo à mão. P2pTunnel lê este recurso (nome lógico "p2p.key"). -->
   <ItemGroup>
-    <None Include="native\p2p.key" Condition="Exists('native\p2p.key')">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-      <Link>p2p.key</Link>
-    </None>
+    <EmbeddedResource Include="native\p2p.key" Condition="Exists('native\p2p.key')">
+      <LogicalName>p2p.key</LogicalName>
+    </EmbeddedResource>
   </ItemGroup>
 
 </Project>

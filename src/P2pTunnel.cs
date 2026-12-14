@@ -23,11 +23,12 @@ namespace SecurityWin
     ///   por cima de um transporte confiável (<see cref="VdtStream"/>).</item>
     /// </list>
     ///
-    /// O endereço do servidor e as chaves do cliente Intelbras NÃO ficam no código: são lidos de
-    /// <c>p2p.key</c> ao lado do exe (ver csproj e <c>native/p2p.key.example</c>). Sem esse arquivo o
-    /// tipo Intelbras P2P fica indisponível. Essas chaves são fixas do fabricante, não são
-    /// credenciais do usuário: a senha do DVR continua indo pela URL RTSP. Nunca registre a
-    /// chave/senha no log.
+    /// O endereço do servidor e as chaves do cliente Intelbras NÃO ficam no código-fonte: nas Releases
+    /// vêm EMBUTIDOS no exe (recurso <c>p2p.key</c>, ver csproj), e em desenvolvimento podem vir de um
+    /// <c>p2p.key</c> solto ao lado do exe (ver <c>native/p2p.key.example</c>). Sem nenhum dos dois, o
+    /// tipo Intelbras P2P fica indisponível. Embutir só evita um arquivo à mão, não é cifra: quem
+    /// desmontar o exe extrai as chaves. Elas são fixas do fabricante, não são credenciais do usuário
+    /// (a senha do DVR continua indo pela URL RTSP). Nunca registre a chave/senha no log.
     /// </summary>
     internal static class P2pTunnel
     {
@@ -59,17 +60,18 @@ namespace SecurityWin
         }
 
         /// <summary>
-        /// Lê o servidor e as chaves do cliente Intelbras de <c>p2p.key</c> (ao lado do exe).
-        /// Formato: linhas <c>chave=valor</c> (svraddr, svrport, svrkey, passwd); '#' é comentário.
-        /// true só se as quatro vierem preenchidas. O arquivo fica fora do repositório.
+        /// Lê o servidor e as chaves do cliente Intelbras. Nas Releases elas vêm EMBUTIDAS no exe
+        /// (recurso <c>p2p.key</c>, ver csproj); em desenvolvimento, se não houver recurso, cai para
+        /// um <c>p2p.key</c> solto ao lado do exe. Formato: linhas <c>chave=valor</c> (svraddr,
+        /// svrport, svrkey, passwd); '#' é comentário. true só se as quatro vierem preenchidas.
         /// </summary>
         static bool LoadKeys()
         {
             try
             {
-                string path = Path.Combine(AppContext.BaseDirectory, KeyFile);
-                if (!File.Exists(path)) return false;
-                foreach (var raw in File.ReadAllLines(path))
+                string[]? lines = ReadEmbeddedKey() ?? ReadLooseKey();
+                if (lines == null) return false;
+                foreach (var raw in lines)
                 {
                     string line = raw.Trim();
                     if (line.Length == 0 || line[0] == '#') continue;
@@ -88,6 +90,26 @@ namespace SecurityWin
                 return _svrAddr.Length > 0 && _svrPort != 0 && _svrKey.Length > 0 && _channelPasswd.Length > 0;
             }
             catch (Exception ex) { Log.Error(ex); return false; }
+        }
+
+        /// <summary>Recurso embutido no exe (nome lógico "p2p.key"); null se não foi embutido (dev sem chaves).</summary>
+        static string[]? ReadEmbeddedKey()
+        {
+            var asm = System.Reflection.Assembly.GetExecutingAssembly();
+            using var stream = asm.GetManifestResourceStream(KeyFile);
+            if (stream == null) return null;
+            using var reader = new StreamReader(stream);
+            var lines = new List<string>();
+            string? l;
+            while ((l = reader.ReadLine()) != null) lines.Add(l);
+            return lines.ToArray();
+        }
+
+        /// <summary>Alternativa de desenvolvimento: <c>p2p.key</c> solto ao lado do exe. null se não existe.</summary>
+        static string[]? ReadLooseKey()
+        {
+            string path = Path.Combine(AppContext.BaseDirectory, KeyFile);
+            return File.Exists(path) ? File.ReadAllLines(path) : null;
         }
 
         /// <summary>

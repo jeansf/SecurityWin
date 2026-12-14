@@ -73,6 +73,15 @@ Baixe o `SecurityWin-x.y.z-x64.msi` na página de [Releases](https://github.com/
 
 O app não inicia com o Windows por padrão. Para ligar, use o menu da bandeja › *Iniciar com o Windows (na bandeja)*. Ele abre só na bandeja, sem conectar as câmeras até você abrir a janela.
 
+### Atualização automática
+
+Uns 20 segundos depois de abrir, e depois a cada 6 horas, o SecurityWin consulta a última [Release](https://github.com/jeansf/SecurityWin/releases) no GitHub. Se houver versão nova, ele avisa com uma notificação, baixa o MSI, confere o tamanho e o SHA-256 informados pelo GitHub e instala em silêncio. O app fecha e reabre já atualizado; o mosaico só volta a abrir se estava aberto antes.
+
+- Para checar na hora: menu da bandeja › **Procurar atualizações**. A versão instalada aparece no topo do menu.
+- Para desligar: menu da bandeja › **Atualizar automaticamente** (opção `atualizarAutomaticamente` no `config.json`).
+- Só a cópia instalada pelo MSI se atualiza. Quem roda o SecurityWin compilado na própria máquina (`dist\`) só recebe o aviso de que há versão nova.
+- O GitHub só deixa consultar as Releases sem login se o repositório for **público**.
+
 ## Compilar
 
 Com o [.NET SDK](https://dotnet.microsoft.com/download) 8 ou mais novo, dê dois cliques em `COMPILAR.bat`. O programa fica em `dist\SecurityWin.exe` (precisa do .NET Desktop Runtime 8+). O instalador sai com:
@@ -87,7 +96,7 @@ O vídeo usa o [LibVLC](https://www.videolan.org/vlc/libvlc.html) (via LibVLCSha
 
 O túnel do tipo **Intelbras P2P** é implementado no próprio app (`src/P2p`), sem biblioteca do fabricante; o protocolo está descrito em [docs/protocolo-p2p.md](docs/protocolo-p2p.md). Ele só precisa do endereço do servidor e das chaves do cliente Intelbras, que são do fabricante e **não estão no repositório**. Sem elas o app compila e roda normalmente — só esse tipo de câmera fica indisponível (os demais funcionam).
 
-Para habilitá-lo numa compilação própria, copie `src/native/p2p.key.example` para `src/native/p2p.key` e preencha com o servidor e as chaves do túnel. O `COMPILAR.bat` copia o arquivo para a saída automaticamente se ele existir.
+Para habilitá-lo numa compilação própria, copie `src/native/p2p.key.example` para `src/native/p2p.key` e preencha com o servidor e as chaves do túnel. Ao compilar, o arquivo é **embutido dentro do exe** (não fica solto ao lado dele); o app lê essas chaves de dentro do próprio exe.
 
 ## Arquivos
 

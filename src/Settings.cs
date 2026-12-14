@@ -54,6 +54,8 @@ namespace SecurityWin
         /// <see cref="CameraPlayer"/>): começa em pelo menos 1 s e cresce se a imagem engasgar.
         /// </summary>
         [JsonPropertyName("bufferMs")] public int BufferMs { get; set; } = 500;
+        /// <summary>Ao abrir (e a cada 6 h) procura versão nova no GitHub e instala sozinho (só na cópia instalada pelo MSI).</summary>
+        [JsonPropertyName("atualizarAutomaticamente")] public bool AutoUpdate { get; set; } = true;
 
         static readonly JsonSerializerOptions Json = new()
         {

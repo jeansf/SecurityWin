@@ -17,6 +17,7 @@ namespace SecurityWin
         TrayIcon? _tray;
         MainWindow? _main;
         ManageWindow? _manage;
+        Updater? _updater;
 
         /// <summary>Configuração atual (só mexer na thread da interface).</summary>
         internal static Settings Settings { get; set; } = new();
@@ -125,7 +126,29 @@ namespace SecurityWin
 
             if (AutoStart.IsEnabled()) AutoStart.Set(true); // regrava o caminho: se o exe mudou de pasta, continua iniciando
             bool trayOnly = e.Args.Any(a => a.Equals("--bandeja", StringComparison.OrdinalIgnoreCase));
+
+            _updater = new Updater(() => Settings.AutoUpdate, Notify, Quit, windowOpen: () => _main?.IsVisible == true);
+            _updater.Start();
+            // o MSI reabre o app sem argumentos: depois de uma atualização automática, só reabre o mosaico se ele estava aberto
+            if (Updater.TakeUpdatedMarker(out bool windowWasOpen))
+            {
+                trayOnly = !windowWasOpen;
+                Notify("SecurityWin atualizado", "Versão " + Updater.CurrentText + " instalada.");
+            }
+
             if (!trayOnly) ShowMain();
+        }
+
+        /// <summary>Aviso do próprio app (balão da bandeja), usado pelo atualizador.</summary>
+        internal void Notify(string title, string body) => _tray?.ShowBalloon(title, body);
+
+        internal void CheckForUpdates() => _ = _updater?.CheckAsync(manual: true);
+
+        /// <summary>Liga/desliga a atualização automática (salva no config.json).</summary>
+        internal void ToggleAutoUpdate()
+        {
+            Settings.AutoUpdate = !Settings.AutoUpdate;
+            Settings.Save();
         }
 
         void ListenForSecondInstance()

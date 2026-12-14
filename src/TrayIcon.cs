@@ -25,6 +25,9 @@ namespace SecurityWin
 
             var startup = new WinForms.ToolStripMenuItem("Iniciar com o Windows (na bandeja)");
             startup.Click += (_, _) => AutoStart.Set(!AutoStart.IsEnabled());
+            var autoUpdate = new WinForms.ToolStripMenuItem("Atualizar automaticamente");
+            autoUpdate.Click += (_, _) => _app.ToggleAutoUpdate();
+            var version = new WinForms.ToolStripMenuItem("SecurityWin  v" + Updater.CurrentText) { Enabled = false };
 
             var open = new WinForms.ToolStripMenuItem("Abrir", null, (_, _) => _app.ShowMain());
             open.Font = new Drawing.Font(menu.Font, Drawing.FontStyle.Bold);
@@ -38,6 +41,8 @@ namespace SecurityWin
                 new WinForms.ToolStripMenuItem("Gerenciar câmeras…", null, (_, _) => _app.OpenManage()),
                 new WinForms.ToolStripSeparator(),
                 startup,
+                autoUpdate,
+                new WinForms.ToolStripMenuItem("Procurar atualizações", null, (_, _) => _app.CheckForUpdates()),
                 new WinForms.ToolStripMenuItem("Abrir pasta das fotos", null, (_, _) => OpenPhotos()),
                 new WinForms.ToolStripSeparator(),
                 new WinForms.ToolStripMenuItem("Sair", null, (_, _) => _app.Quit())
@@ -47,10 +52,15 @@ namespace SecurityWin
             menu.Opening += (_, _) =>
             {
                 startup.Checked = AutoStart.IsEnabled();
+                autoUpdate.Checked = App.Settings.AutoUpdate;
                 menu.SuspendLayout();
                 menu.Items.Clear();
                 foreach (var old in dynamicItems) old.Dispose();
                 dynamicItems.Clear();
+                menu.Items.Add(version); // versão instalada no topo
+                var sep = new WinForms.ToolStripSeparator();
+                menu.Items.Add(sep);
+                dynamicItems.Add(sep);
                 try { AddCameras(menu, dynamicItems); }
                 catch (Exception ex) { Log.Error(ex); }
                 menu.Items.AddRange(fixedItems);
@@ -123,6 +133,14 @@ namespace SecurityWin
             }
             catch (Exception ex) { Log.Error(ex); }
             return Drawing.SystemIcons.Application;
+        }
+
+        /// <summary>Balão/notificação do Windows saindo do ícone da bandeja.</summary>
+        public void ShowBalloon(string title, string text)
+        {
+            if (_disposed) return;
+            try { _icon.ShowBalloonTip(5000, title, text, WinForms.ToolTipIcon.Info); }
+            catch (Exception ex) { Log.Error(ex); }
         }
 
         public void Dispose()
