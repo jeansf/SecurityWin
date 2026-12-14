@@ -29,9 +29,9 @@ namespace SecurityWin
                 {
                     new() { Name = "Sala", Kind = "tapo", Host = "192.168.0.21", User = "camera" },
                     new() { Name = "Garagem", Kind = "tapo", Host = "192.168.0.22", User = "camera" },
-                    new() { Name = "Portaria do condomínio", Kind = "intelbras", Host = "exemplo.ddns-intelbras.com.br", Channel = 1, User = "morador" },
+                    new() { Name = "Portaria do condomínio", Kind = "p2p", Host = "9AB1234567CDE", Channel = 1, User = "morador" },
                     new() { Name = "Quintal", Kind = "rtsp", MainUrl = "rtsp://192.168.0.50:554/live/main", SubUrl = "rtsp://192.168.0.50:554/live/sub" },
-                    new() { Name = "Escada", Kind = "intelbras", Host = "exemplo.ddns-intelbras.com.br", Channel = 4, User = "morador", Enabled = false }
+                    new() { Name = "Escada", Kind = "p2p", Host = "9AB1234567CDE", Channel = 4, User = "morador", Enabled = false }
                 };
                 foreach (var c in cams) c.Password = "exemplo";
                 App.Settings = new Settings { Cameras = cams };
@@ -137,7 +137,7 @@ namespace SecurityWin
 
                 var face = new Typeface(new FontFamily("Consolas"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);
                 var stamp = new FormattedText("13-12-2026 sáb 14:32:0" + kind, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, face, 30, Brushes.White, 1.0);
-                g.DrawText(stamp, new Point(24, 20));
+                g.DrawText(stamp, new Point(24, 72)); // abaixo da barra da tela grande, para não se sobrepor ao nome
             }
             var bmp = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
             bmp.Render(dv);

@@ -1,6 +1,6 @@
 # SecurityWin
 
-Todas as suas câmeras de segurança numa tela só, no Windows. Câmeras **Tapo**, gravadores e câmeras **Intelbras** (DVR/NVR) e qualquer câmera com endereço **RTSP** aparecem juntas num mosaico. Clique em uma para vê-la em tela grande, com som.
+Todas as suas câmeras de segurança numa tela só, no Windows. Câmeras **Tapo**, gravadores e câmeras **Intelbras** (DVR/NVR) e qualquer câmera com endereço **RTSP** aparecem juntas num mosaico. Dê dois cliques em uma para vê-la em tela grande, com som.
 
 Mesmo visual e jeito de usar do [NotchyWin](https://github.com/jeansf/NotchyWin) e do [AudioWin](https://github.com/jeansf/AudioWin).
 
@@ -8,8 +8,8 @@ Mesmo visual e jeito de usar do [NotchyWin](https://github.com/jeansf/NotchyWin)
 
 ## O que faz
 
-- **Mosaico automático**: as câmeras se arrumam para ficar o maior possível na janela. Também dá para fixar 1, 2, 3 ou 4 por linha.
-- **Tela grande**: clique numa câmera para ver em qualidade alta, com som (botão de alto-falante). Use ← → para trocar de câmera e Esc para voltar.
+- **Mosaico automático**: as câmeras se arrumam para ficar o maior possível na janela. Também dá para fixar 1, 2, 3 ou 4 por linha. **Arraste** uma câmera para mudar a ordem.
+- **Tela grande**: dois cliques numa câmera para ver em qualidade alta, com som (botão de alto-falante). Use ← → para trocar de câmera e Esc para voltar.
 - **Tela cheia**: F11 ou dois cliques no vídeo.
 - **Leve**: no mosaico, cada câmera usa a qualidade baixa (o segundo fluxo da câmera). Com 1 ou 2 câmeras grandes na tela, ele passa sozinho para a alta.
 - **Reconecta sozinho** se a câmera ou a internet cair (tenta de novo em 3 s, 6 s, 12 s… até 30 s).
@@ -44,7 +44,7 @@ Escolha o tipo **Intelbras P2P** e informe:
 
 A conexão passa pelos servidores da Intelbras e pode levar alguns segundos para subir. No mosaico cada câmera usa o fluxo leve; clique nela para ver em **alta qualidade** (até 1080p). Como todos os canais dividem um único túnel, ver muitos em alta ao mesmo tempo depende do *upload* do local.
 
-> Este tipo precisa de uma biblioteca e de chaves **proprietárias da Intelbras** que, por isso, **não acompanham o código-fonte** (veja [Compilar](#compilar)). Nas versões já compiladas (o `.exe`/instalador) ele vem pronto.
+> Este tipo precisa das chaves do cliente Intelbras, que **não acompanham o código-fonte** (veja [Compilar](#compilar)). Nas versões já compiladas (o `.exe`/instalador) ele vem pronto.
 
 ### Intelbras / RTSP na rede local ou com porta liberada
 
@@ -59,8 +59,9 @@ Cole o endereço completo, por exemplo `rtsp://192.168.0.50:554/stream`. Se a c�
 
 Pelo ⚙ da janela ou pelo menu da bandeja. Ali dá para:
 - tirar uma câmera do mosaico sem apagá-la (chave);
-- mudar a ordem (setas);
-- editar e remover (o x pede um segundo clique).
+- mudar a ordem (setas ou arrastando a linha);
+- editar e remover (o x pede um segundo clique);
+- **exportar e importar** as câmeras num arquivo `.json` (ícones no rodapé), para backup ou para levar a outro computador. O arquivo leva as senhas **em texto**: guarde-o com cuidado. Ao importar, você escolhe entre substituir as câmeras atuais ou adicionar às que já existem.
 
 Em **TCP / UDP** você escolhe como o vídeo viaja. **TCP** (padrão) é mais estável, principalmente fora de casa. **UDP** tem um pouco menos de atraso na rede local.
 

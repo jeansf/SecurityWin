@@ -548,6 +548,7 @@ namespace SecurityWin
                 FocusPanel.Visibility = Visibility.Visible;
                 MosaicScroll.Visibility = Visibility.Collapsed;
                 ColumnsBox.Visibility = Visibility.Collapsed;
+                FocusBar.Opacity = 1; // no print, mostra a barra que normalmente só aparece com o mouse em cima
             }
             int live = _tiles.Count(t => t.Player.IsLive);
             SummaryText.Text = _focus != null ? $"{_tiles.Count} câmeras · vendo {_focus.Name}" : $"{_tiles.Count} câmeras · {live} ao vivo";
