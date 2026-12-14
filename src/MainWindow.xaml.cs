@@ -228,11 +228,57 @@ namespace SecurityWin
             if (TileOf(sender) is not { } t) return;
             if (e.ClickCount >= 2) { OpenFocus(t.Camera.Id); return; }
             SelectTile(t);
+            _tileMouseDown = true;
+            _tileDragStart = e.GetPosition(null);
+            _tileDragId = t.Camera.Id;
         }
 
         void SelectTile(CameraTile? t)
         {
             foreach (var x in _tiles) x.IsSelected = x == t;
+        }
+
+        // --- Arrastar para reordenar o mosaico ---
+        Point _tileDragStart;
+        bool _tileMouseDown;
+        string? _tileDragId;
+
+        void Tile_MouseMove(object sender, MouseEventArgs e)
+        {
+            if (!_tileMouseDown || e.LeftButton != MouseButtonState.Pressed || _tileDragId == null) return;
+            var p = e.GetPosition(null);
+            if (Math.Abs(p.X - _tileDragStart.X) < SystemParameters.MinimumHorizontalDragDistance &&
+                Math.Abs(p.Y - _tileDragStart.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+            _tileMouseDown = false;
+            try { DragDrop.DoDragDrop((DependencyObject)sender, new DataObject("tileCamId", _tileDragId), DragDropEffects.Move); }
+            finally { _tileDragId = null; }
+        }
+
+        void Tile_DragOver(object sender, DragEventArgs e)
+        {
+            e.Effects = e.Data.GetDataPresent("tileCamId") ? DragDropEffects.Move : DragDropEffects.None;
+            e.Handled = true;
+        }
+
+        void Tile_Drop(object sender, DragEventArgs e)
+        {
+            if (!e.Data.GetDataPresent("tileCamId")) return;
+            MoveCameraBefore((string)e.Data.GetData("tileCamId"), TileOf(sender)?.Camera.Id);
+            e.Handled = true;
+        }
+
+        /// <summary>Move a câmera srcId para a posição da dstId (antes dela) e salva. dstId nulo = fim.</summary>
+        static void MoveCameraBefore(string srcId, string? dstId)
+        {
+            if (srcId == dstId) return;
+            var list = App.Settings.Cameras;
+            var src = list.FirstOrDefault(c => c.Id == srcId);
+            if (src == null) return;
+            list.Remove(src);
+            int to = dstId == null ? list.Count : list.FindIndex(c => c.Id == dstId);
+            if (to < 0) to = list.Count;
+            list.Insert(to, src);
+            App.Current.SaveSettings();
         }
 
         void TileFocus_Click(object sender, RoutedEventArgs e)

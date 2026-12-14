@@ -91,6 +91,7 @@ namespace SecurityWin
 
         void Row_Click(object sender, MouseButtonEventArgs e)
         {
+            if (_dragged) { _dragged = false; return; } // acabou de arrastar: não abrir o editor
             if ((sender as FrameworkElement)?.DataContext is ManageRow row)
             {
                 var cam = App.Settings.Cameras.FirstOrDefault(c => c.Id == row.Id);
@@ -116,6 +117,60 @@ namespace SecurityWin
             if (i < 0 || j < 0 || j >= list.Count) return;
             list.RemoveAt(i);
             list.Insert(j, cam);
+            App.Current.SaveSettings();
+        }
+
+        // --- Arrastar para reordenar (além das setas) ---
+        Point _dragStart;
+        bool _mouseDown, _dragged;
+        string? _dragId;
+
+        static string? RowId(object sender) => (sender as FrameworkElement)?.DataContext is ManageRow r ? r.Id : null;
+
+        void Row_MouseDown(object sender, MouseButtonEventArgs e)
+        {
+            _mouseDown = true;
+            _dragged = false;
+            _dragStart = e.GetPosition(null);
+            _dragId = RowId(sender);
+        }
+
+        void Row_MouseMove(object sender, MouseEventArgs e)
+        {
+            if (!_mouseDown || e.LeftButton != MouseButtonState.Pressed || _dragId == null) return;
+            var p = e.GetPosition(null);
+            if (Math.Abs(p.X - _dragStart.X) < SystemParameters.MinimumHorizontalDragDistance &&
+                Math.Abs(p.Y - _dragStart.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+            _mouseDown = false;
+            _dragged = true;
+            try { DragDrop.DoDragDrop((DependencyObject)sender, new DataObject("camId", _dragId), DragDropEffects.Move); }
+            finally { _dragId = null; }
+        }
+
+        void Row_DragOver(object sender, DragEventArgs e)
+        {
+            e.Effects = e.Data.GetDataPresent("camId") ? DragDropEffects.Move : DragDropEffects.None;
+            e.Handled = true;
+        }
+
+        void Row_Drop(object sender, DragEventArgs e)
+        {
+            if (!e.Data.GetDataPresent("camId")) return;
+            MoveCameraBefore((string)e.Data.GetData("camId"), RowId(sender));
+            e.Handled = true;
+        }
+
+        /// <summary>Move a câmera srcId para a posição da dstId (antes dela). dstId nulo = para o fim.</summary>
+        void MoveCameraBefore(string srcId, string? dstId)
+        {
+            if (srcId == dstId) return;
+            var list = App.Settings.Cameras;
+            var src = list.FirstOrDefault(c => c.Id == srcId);
+            if (src == null) return;
+            list.Remove(src);
+            int to = dstId == null ? list.Count : list.FindIndex(c => c.Id == dstId);
+            if (to < 0) to = list.Count;
+            list.Insert(to, src);
             App.Current.SaveSettings();
         }
 

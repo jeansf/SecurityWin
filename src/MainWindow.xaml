@@ -25,7 +25,8 @@
 
         <DataTemplate x:Key="TileTemplate">
             <Grid x:Name="TileRoot" Margin="5" Background="Transparent" Cursor="Hand" MouseLeftButtonDown="Tile_MouseDown"
-                  ToolTip="Um clique seleciona · dois cliques abrem em tela grande">
+                  PreviewMouseMove="Tile_MouseMove" AllowDrop="True" DragOver="Tile_DragOver" Drop="Tile_Drop"
+                  ToolTip="Um clique seleciona · dois cliques abrem em tela grande · arraste para reordenar">
                 <Grid.ContextMenu>
                     <ContextMenu>
                         <MenuItem Header="Abrir em tela grande" Click="MenuFocus_Click">

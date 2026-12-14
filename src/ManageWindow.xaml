@@ -12,7 +12,9 @@
     <Window.Resources>
         <DataTemplate x:Key="ManageRowTemplate">
             <Border x:Name="RowBg" Background="Transparent" CornerRadius="10" Margin="5,2" Padding="10,8,10,8"
-                    Cursor="Hand" MouseLeftButtonUp="Row_Click">
+                    Cursor="Hand" MouseLeftButtonUp="Row_Click" ToolTip="Arraste para reordenar"
+                    PreviewMouseLeftButtonDown="Row_MouseDown" PreviewMouseMove="Row_MouseMove"
+                    AllowDrop="True" DragOver="Row_DragOver" Drop="Row_Drop">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
